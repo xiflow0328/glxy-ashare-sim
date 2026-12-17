@@ -27,7 +27,7 @@ Key 在 https://fuyao.aicubes.cn/admin/ 用自己的同花顺账号开。没配 
   - 单次 TIMEOUT 秒，一次调用合计不超过 BUDGET 秒；回包超过 1MB 不要
   - 限流（HTTP 429 或回包 code 4001）和服务端错（HTTP 5xx、5001～5003）退避重试 RETRIES 次，越等越久；
     连不上且失败得很快的再试一次；超时、认证错、参数错不重试
-板块 / 概念 / K线（board_feed）没接：同花顺这套接口对不齐，见 README「换成同花顺行情（可选）」。
+板块 / 概念 / K线（board_feed）没接：同花顺这套接口对不齐，见 docs/使用手册.md「换成同花顺行情（可选）」。
 """
 import json
 import os

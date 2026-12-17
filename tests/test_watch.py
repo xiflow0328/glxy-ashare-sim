@@ -107,7 +107,7 @@ class TestCommand(WatchCase):
         self.assertIn("自选", self.run_cmd("help"))
         tools = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, "alpha")
         self.assertIn("自选 加 <代码", str(tools["result"]))
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "使用手册.md"),
                   encoding="utf-8") as f:
             self.assertIn("## 自选", f.read())
 

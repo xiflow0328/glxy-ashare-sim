@@ -311,7 +311,9 @@ class TestTencentTimeout(unittest.TestCase):
 class TestReadme(unittest.TestCase):
     def test_no_placeholders_left(self):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(here, "README.md"), encoding="utf-8") as f:
-            text = f.read()
+        text = ""
+        for name in ("README.md", os.path.join("docs", "使用手册.md")):
+            with open(os.path.join(here, name), encoding="utf-8") as f:
+                text += f.read()
         for placeholder in ("<仓库地址>", "<待填>"):
             self.assertFalse(placeholder in text, placeholder)

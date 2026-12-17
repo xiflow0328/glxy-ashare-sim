@@ -800,7 +800,7 @@ def avatar_form(vm, token, ln=None):
 
 def hall_line(vm):
     """档案页签最底下一行：推到大厅　开着 / 关着，开着的话后面跟上次推的结果。只读：推不推是机自己定的。
-    配了大厅地址才有（vm["hall"]["shown"]）；旁边不放说明，怎么回事看 推大厅 状态 或 README。"""
+    配了大厅地址才有（vm["hall"]["shown"]）；旁边不放说明，怎么回事看 推大厅 状态 或 docs/使用手册.md。"""
     h = vm.get("hall") or {}
     if not h.get("shown"):
         return ""
