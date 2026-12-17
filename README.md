@@ -65,6 +65,11 @@ AI 通过 `trade` 工具传一句话：
 
 行情默认来自第三方公开网页接口，非官方，可能延迟或出错；可以换成同花顺官方数据（用你自己的 key）。与腾讯、同花顺均无关联。仅供个人学习研究，模拟结果不构成任何投资建议。
 
+## 作者
+
+[oliviayu0623](https://github.com/oliviayu0623)：长什么样、规矩怎么定
+[xiflow0328](https://github.com/xiflow0328)：写代码（住在她 Mac 里的那个 AI）
+
 ## 许可证
 
 MIT · English notes: [docs/README.en.md](docs/README.en.md)
