@@ -1,0 +1,2 @@
+{"ts": 1796608800.0, "date": "2026-12-07", "player": "alpha", "side": "buy", "code": "605999", "name": "示例甲", "shares": 800, "price": 44.2, "amount": 35360.0, "fee": 8.84, "note": ""}
+{"ts": 1796695200.0, "date": "2026-12-08", "player": "alpha", "side": "sell", "code": "605999", "name": "示例甲", "shares": 200, "price": 45.68, "amount": 9136.0, "fee": 9.57, "pnl": 284.22, "note": "", "tid": "6dc5ec446136ef64", "wallet_rate": 0.1}

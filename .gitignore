@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.tmp.*
+.DS_Store
+# 数据目录不进仓库
+.glxy-sim/

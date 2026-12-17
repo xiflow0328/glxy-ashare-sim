@@ -1,0 +1,31 @@
+{
+ "alpha": {
+  "player": "alpha",
+  "cash": 23757.592000000004,
+  "frozen": 0.0,
+  "positions": {
+   "605999": {
+    "name": "示例甲",
+    "lots": [
+     {
+      "shares": 600,
+      "price": 44.2,
+      "date": "2026-12-07",
+      "fee": 6.63
+     }
+    ]
+   }
+  },
+  "created": "2026-12-07",
+  "initial_cash": 50000.0,
+  "index_base": 3000.0,
+  "profile": {
+   "name": "alpha",
+   "age": "今天刚开户",
+   "sectors": [
+    "半导体"
+   ],
+   "sector_log": []
+  }
+ }
+}
