@@ -580,7 +580,7 @@ class TestOldNotes(BoardCase):
         store.save_json("allowance.json", st)
         self.assertIn('<div class="wallet num">59.50</div>', board_server.page(token="t", tab="pocket")[1])   # 余额照旧
         self.assertIn("<i></i></a>", board_server.page(token="t")[1])                       # 待收的那张算没看过
-        p = board_server.page(token="t", phone="1")[1].split('class="ph-tl"')[1]
+        p = board_server.page(token="t", phone="1")[1].split('class="ph-tl"')[1].split("</div></div>")[0]
         self.assertLess(p.index("一杯奶茶"), p.index("一本漫画"))
         self.assertNotIn("元", p)
         self.assertNotIn("30", p)

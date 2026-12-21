@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""打榜告知：机开、关「推大厅」，家里人的小手机时间线里自动多一行系统消息（居中的小灰字，不是机说的话）。
+"""打榜告知：机开、关「推大厅」，家里人的小手机里自动多一条系统消息（不是机说的话）。12/17 起在小手机的「通知」里
+（notice.py），信息时间线里不再出现。
 
   - 真的从关变成开、从开变成关的那一次才出；又敲一遍不出；
   - 真的会开始传才说会传：没配好地址或钥匙的，等第一次真推成功再出，一次开只出一条；
   - 升级前就开着的（hall.json 里没有 told），第一次真推成功时补一条；
-  - 亮红点，打开手机就算看过；不占纸条、不进给机看的提醒、不算家里人发的条数、不出海报。
+  - 通知图标亮红点，打开通知就算看过；不占纸条、不进给机看的提醒、不算家里人发的条数、不出海报。
 大厅是假的，股票代码是编的。"""
 import contextlib
 import io
@@ -14,7 +15,7 @@ import re
 import threading
 from unittest import mock
 
-from ashare_sim import allowance, hall, pages, phone, store
+from ashare_sim import allowance, hall, notice, pages, phone, store
 from .test_hall import A, KEY, URL, HallCase, human
 
 import board_server
@@ -36,7 +37,7 @@ class TellCase(HallCase):
 
     def lines(self, player="alpha"):
         hall.wait()
-        return [x["text"] for x in phone.view(player)["items"] if x["k"] == "sys"]
+        return [x["text"] for x in reversed(notice.view(player)["items"]) if x["kind"] == "hall"]     # 12/17 起在通知里，旧的在前
 
     def page(self, player="alpha", **kw):
         status, html = board_server.page(player, token="tok", **kw)
@@ -200,25 +201,27 @@ class TestOnThePhone(TellCase):
         super().setUp()
         self.ready()
 
-    def test_grey_line_not_a_bubble_and_escaped(self):
+    def test_in_notice_not_a_bubble_and_escaped(self):
         with mock.patch.object(phone.profile, "display_name", lambda a, p: "<b>溪"):
             self.run_cmd("推大厅 开")
-        p = self.page(phone="1").split('<section class="ph"')[1].split("</section>")[0]
-        self.assertIn('<p class="ph-s">&lt;b&gt;溪 打开了打榜，', p)
+        p = self.page(phone="notice").split('<div class="ph-app" data-app="notice">')[1].split("</section>")[0]
+        self.assertIn('<li class="nt-r"><time>10:00</time><span class="nt-tx">&lt;b&gt;溪 打开了打榜，', p)
         self.assertNotIn('class="ph-m"', p)
         self.assertNotIn('class="pb"', p)
-        self.assertRegex(p, r"<time>10:00</time>\n<p class=\"ph-s\">")
-        self.assertEqual(len(re.findall("<form", p)), 1)             # 只有底下那一个输入框
+        self.assertNotIn("<form", p)
+        m = self.page(phone="1").split('<div class="ph-app" data-app="msg">')[1].split('<div class="ph-app"')[0]
+        self.assertNotIn("打榜", m)                                   # 信息里不再出现
 
     def test_dot_until_opened(self):
         dot = lambda h: "<i></i></a>" in h                           # noqa: E731
         self.assertFalse(dot(self.page()))
         self.run_cmd("推大厅 开")
         self.assertTrue(dot(self.page()))
-        self.assertTrue(pages.phone_part("alpha")[1]["new"])
-        pages.page("alpha", "tok", phone="1", seen=False)            # 别的网站带过来的：不算看过
+        self.assertFalse(pages.phone_part("alpha")[1]["new"])       # 信息里没有新的
+        pages.page("alpha", "tok", phone="notice", seen=False)       # 别的网站带过来的：不算看过
         self.assertTrue(dot(self.page()))
-        self.assertFalse(dot(self.page(phone="1")))
+        self.assertTrue(dot(self.page(phone="1")))                   # 看了信息不算看过通知
+        self.assertFalse(dot(self.page(phone="notice")))
         self.assertFalse(dot(self.page()))
         self.run_cmd("推大厅 关")
         self.assertTrue(dot(self.page()))
@@ -227,24 +230,17 @@ class TestOnThePhone(TellCase):
         self.open("beta")
         self.run_cmd("推大厅 开")
         self.run_cmd("推大厅 开", "beta")
-        self.page(phone="1")
-        self.assertFalse(phone.view("alpha")["new"])
-        self.assertTrue(phone.view("beta")["new"])
+        self.page(phone="notice")
+        self.assertFalse(notice.view("alpha")["new"])
+        self.assertTrue(notice.view("beta")["new"])
 
-    def test_polling_sees_it(self):
-        v = pages.phone_part("alpha")[1]["v"]
-        self.run_cmd("推大厅 开")
-        got = pages.phone_part("alpha", have=v)[1]
-        self.assertNotIn("same", got)
-        self.assertIn("打开了打榜", got["html"])
-
-    def test_in_time_order_with_the_rest(self):
+    def test_messages_untouched(self):
         self.run_cmd("纸条 甲")
         self.at("2026-12-07 10:01")
         self.run_cmd("推大厅 开")
         self.at("2026-12-07 10:02")
         human("手机 🎉 加油")
-        self.assertEqual([x["k"] for x in phone.view("alpha")["items"]], ["note", "sys", "me"])
+        self.assertEqual([x["k"] for x in phone.view("alpha")["items"]], ["note", "me"])
 
     def test_not_a_note_not_a_notice_not_a_poster(self):
         self.run_cmd("推大厅 开")
@@ -268,7 +264,7 @@ class TestOnThePhone(TellCase):
 class TestTrouble(TellCase):
     def test_broken_phone_file_does_not_stop_the_switch_and_is_made_up(self):
         self.ready()
-        path = os.path.join(self.home, phone.FILE)
+        path = os.path.join(self.home, notice.FILE)
         with open(path, "w") as f:
             f.write("{坏")
         err = io.StringIO()
@@ -277,9 +273,9 @@ class TestTrouble(TellCase):
             self.assertTrue(self.state()["on"])
             self.run_cmd("buy %s 100" % A)
             self.assertEqual(self.push_count(), 1)                   # 推照推
-        self.assertIn("phone.json", err.getvalue())
+        self.assertIn("notice.json", err.getvalue())
         for n in os.listdir(self.home):
-            if n.startswith(phone.FILE):
+            if n.startswith(notice.FILE):
                 os.remove(os.path.join(self.home, n))
         self.at("2026-12-07 15:30")
         self.run_cmd("position")
@@ -298,6 +294,6 @@ class TestTrouble(TellCase):
     def test_home_switched_while_pushing(self):
         """推送在路上进程换了数据目录：不往别的桌写。"""
         self.run_cmd("推大厅 开")
-        with mock.patch.object(phone, "system") as say:
+        with mock.patch.object(notice, "add") as say:
             hall._told("/somewhere/else", "alpha", "alpha")
         say.assert_not_called()

@@ -115,8 +115,8 @@ class TestFilters(HistCase):
     def test_default_is_30_days_and_ranges(self):
         h = hist()
         self.assertIn("成交 120 笔", h)
-        self.assertIn('<a class="on" href="/?player=alpha&amp;tab=orders&amp;view=history">近30天</a>', h)
-        self.assertRegex(hist(days="7"), r'<a class="on" href="[^"]*days=7">近7天</a>')
+        self.assertIn('<a class="on" href="/?player=alpha&amp;tab=orders&amp;view=history">30天</a>', h)
+        self.assertRegex(hist(days="7"), r'<a class="on" href="[^"]*days=7">7天</a>')
         self.assertIn("成交 28 笔", hist(days="7"))          # 12-25 到 12-31
         self.assertIn("成交 128 笔", hist(days="all"))
         for bad in ("abc", "365", "-7", "", None, "7 "):

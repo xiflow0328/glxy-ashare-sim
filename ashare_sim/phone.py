@@ -11,12 +11,11 @@
   升级（数据目录里第一次有 posters.json 的那一刻）之前的成交不补出；升级前买、升级后卖光的照出。
   做T海报的分时线：只有结算就在当天时才去取一次（marketdata.minutes，跟看盘命令同一个来源、缓存和时限），
   在锁外面的后台线程里取，取到了再补进海报；取不到、不是当天的，就不画线。
-系统消息（system）：不是谁说的话，是程序告诉家里人的一行事（现在只有开、关打榜，见 hall.py）。时间线里居中一行小灰字，跟纸条
-  一样亮红点、打开就算看过；机那边不提醒，不占纸条，也不算在家里人一分钟几个里。
+系统消息（12/17 起挪到小手机的「通知」里，见 notice.py）：phone.json 里老的 system 还留着，由 notice 读出来，信息里不再出现。
 
 数据（都在数据目录里，写的时候都在那把大锁里）：
   phone.json    {"players": {机名: [{time, emoji, text, told: 机听说了没有}]},
-                 "system": {机名: [{time, text, seen: 家里人看过没有}]}}
+                 "system": {机名: [{time, text, seen}]}}   ← 12/17 以前的系统消息，只读不再写（notice.py 读）
   posters.json  {"since": 从哪一刻起的成交才出海报, "upto": 上次算的时候收了盘的成交有几笔, "list": [海报]}
                 海报 = {kind, player, date, code, name, pnl, buy 买入均价, sell 卖出均价, time 出的时刻, seen: 家里人看过没有}
                 做T另有 fills [[买卖, 第几分钟, 价]]、motto 当时的宣言、line 每分钟的价（241 个，取到了才有）；
@@ -40,7 +39,7 @@ TEXT_MAX = 40
 WORDS_MAX = 30            # 清仓海报上机补的那一句
 AGAIN = 5
 PER_MIN = 12
-KEEP = 500                # 一台机的手机里最多留几条家里人发的（系统消息另算，也是这么多）
+KEEP = 500                # 一台机的手机里最多留几条家里人发的
 SHOWN = 200               # 时间线最多画最近几样；更早的海报不再留分时线
 TELL_MAX = 10             # 一次最多跟机念几个
 SENT = "递过去了"
@@ -101,15 +100,6 @@ def _say(emoji, text):
     return emoji + ("「%s」" % text.translate(QUOTES) if text else "")
 
 
-def system(player, text):
-    """时间线里添一条系统消息。在数据目录的锁里调。"""
-    st = store.load_ledger(FILE, {})
-    mine = st.setdefault("system", {}).setdefault(player, [])
-    mine.append({"time": _now(), "text": text, "seen": None})
-    del mine[:-KEEP]
-    store.save_json(FILE, st)
-
-
 def take(player):
     """机还没听说的：家里人递来的、刚出的清仓海报，各说一次。"""
     out = []
@@ -146,7 +136,7 @@ STATE_OK, STATE_DONE, STATE_OLD, STATE_WAIT = "可晒", "已晒", "已过期，�
 
 def _share_ready(player):
     """这台机现在晒得了海报吗：配了大厅地址和钥匙、推大厅开着。没登记、没开打榜的不提示晒。"""
-    from . import hall                     # hall 要用 phone（小手机里的系统消息），放在这里导入免得互相导入
+    from . import hall                     # hall → notice → phone：放在这里导入免得互相导入
     try:
         return hall.configured() and bool(hall.key_for(player)[0]) and bool(hall.state(player).get("on"))
     except Exception:
@@ -221,12 +211,11 @@ def add_words(player, args):
 
 def view(player):
     """时间线上的东西（旧的在前，最近 SHOWN 样），和有没有机那边来的、还没看过的。只读。
-    每样是一个字典，k = note 机的纸条 / me 家里人发的 / sys 系统消息 / t、out 海报。"""
+    每样是一个字典，k = note 机的纸条 / me 家里人发的 / t、out 海报（系统消息在「通知」里，见 notice.view）。"""
     items = [{"k": "note", "time": n["time"], "text": n["text"], "id": n["id"], "new": not n["seen"]}
              for n in allowance.notes(player)]
     st = _peek(FILE)
     items += [dict(m, k="me") for m in st.get("players", {}).get(player, [])]
-    items += [dict(m, k="sys", new=not m.get("seen")) for m in st.get("system", {}).get(player, [])]
     items += [dict(p, k=p["kind"], new=not p.get("seen")) for p in _peek(POSTERS).get("list", [])
               if p["player"] == player]
     items.sort(key=lambda x: x["time"][:19])
@@ -251,13 +240,6 @@ def opened(player, v):
         return
     with store.FileLock():
         allowance.mark_all_seen(player, {x["id"] for x in v["items"] if x["k"] == "note"})
-        shown = {(x["time"], x["text"]) for x in v["items"] if x["k"] == "sys" and x["new"]}
-        if shown:
-            st = store.load_ledger(FILE, {})
-            for m in st.get("system", {}).get(player, []):
-                if not m.get("seen") and (m["time"], m["text"]) in shown:
-                    m["seen"] = _now()
-            store.save_json(FILE, st)
         if any(x["k"] in ("t", "out") and x["new"] for x in v["items"]):
             st = store.load_ledger(POSTERS, {})
             shown = {(x["date"], x["code"], x["kind"]) for x in v["items"] if x["k"] in ("t", "out")}

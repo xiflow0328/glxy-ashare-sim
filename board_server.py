@@ -63,13 +63,16 @@
 这个文件只管 HTTP：Host / Origin 校验、令牌、两个表单动作、对外模式的链接和 cookie。取数和整页在 ashare_sim/pages.py，
 样式和拼 HTML 的小部件在 ashare_sim/ui.py（一次性渲染入口 python3 -m ashare_sim.render 也用它们）。
 
-页面布局：总资产卡（左上角是机的头像和名字，点进去是档案页；右上角是日历和小手机，有没看过的各亮一个小点）→ 页签。
+页面布局：总资产卡（左上角是机的头像和名字，点进去是档案页；右上角是小手机，哪个应用有没看过的都亮一个小点）→ 页签。
 换页签：别的页签的面板跟着这一页一起画好，放在 <template> 里，脚本点了就换，停下来再照老样子取一次那一页；没有脚本时页签就是链接。
-日历（小手机左边那个图标）：机自己往某天记的事（ashare_sim/datebook.py）和约单，一个月一张格子，跟小手机一样弹出来
-（?cal=1 开着，cal=2027-01 看哪个月，day=2026-12-24 点了哪天；打开就算看过，红点灭）。有脚本时开、关、翻月、点日子都不重新加载
-（日历跟着页面画好放在 <template id="cal"> 里），打开时在后台取一次带 cal=1 的这一页，算看过。
-小手机：机的纸条、家里人点的表情、收盘后的做T / 清仓海报，按时间排在一起（ashare_sim/phone.py）。
-有脚本时开、关、发都不重新加载，新的自己冒出来（POST /phone 带 Accept: application/json 的回时间线那一段；两样都空的 = 看到了）；
+小手机（12/17 起像真手机）：先是主屏，一格一格的应用（ui.APPS，现在是信息、日历、通知），点进去整台手机换成那个应用，左上角「‹」回主屏。
+每个应用的图标各亮各的红点，打开那个应用才灭。?phone=home 停在主屏；?phone=1 进信息；?cal=1 进日历（cal=2027-01 看哪个月，
+day=2026-12-24 点了哪天）；?phone=notice 进通知。有脚本时点页头图标：有新纸条进信息，没有停在主屏；开、关、换应用、翻月、点日子都不重新加载
+（关着时整台手机跟着页面画好放在 <template id="cal"> 里，纸条那块留空等脚本取）；进日历时在后台取一次带 cal=1 的这一页，算看过。
+信息：机的纸条、家里人点的表情、收盘后的做T / 清仓海报，按时间排在一起（ashare_sim/phone.py）。
+日历：机自己往某天记的事（ashare_sim/datebook.py）和约单，一个月一张格子。
+通知：系统自己说的话（推大厅开关、换了新头像、有新版本），新的在上（ashare_sim/notice.py）。
+有脚本时新纸条自己冒出来（POST /phone 带 Accept: application/json 的回时间线那一段；两样都空的 = 看到了）；
 没有脚本：打开是带 phone=1 的同一页，关上和点遮罩是回原页的链接，发完 303 回到开着的手机。
 钱包页签：一行规则、余额、比例，下面是进账记录（每天收盘后每只票「做T」「卖出」各一行，最近 30 行）。
 档案页签（?tab=profile）：上半张档案卡（头像、名字、股龄、看好的板块、韭菜宣言、开户日期），下半张成绩；
@@ -647,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
                                  % (self.log_date_time_string(), sharelink.FAIL_MAX, sharelink.BLOCK_SECS // 60))
             return self._deny()
         if not post:
+            if self._session() is not None:                    # 这个浏览器已经登着：不用再点一次，直接回看板（不发新 cookie）
+                return self._send(303, "", {"Location": "/"})
             return self._send(200, _confirm(tok))
         if not self._share_origin_ok():
             return self._deny()

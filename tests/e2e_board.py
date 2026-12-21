@@ -118,7 +118,7 @@ def phone(b, base, shots):
     check("Esc：滑下去", "ph-by" in (p.pg.locator("section.ph").get_attribute("class") or ""))
     p.pg.wait_for_timeout(350)
     check("Esc：关上了、地址回来", p.pg.locator(".ph, .ph-bg").count() == 0 and p.url() == "/?player=alpha&tab=orders", p.url())
-    for how in ("a.ph-x", "a.ph-bg"):
+    for how in ("a.ph-x:visible", "a.ph-bg"):
         p.pg.click("a.ph-i")
         p.pg.wait_for_timeout(450)
         p.pg.click(how, position={"x": 5, "y": 5})
@@ -136,6 +136,8 @@ def phone(b, base, shots):
     check("返回键：关上", p.pg.locator(".ph").count() == 0 and "phone=1" not in p.url())
     p.pg.go_forward()
     check("前进：又开了", p.open())
+    check("没有新的：停在主屏", p.pg.locator(".ph-home").is_visible() and "phone=home" in p.url(), p.url())
+    p.pg.click("a.ph-a[data-app='msg']")
 
     # 发
     p.pg.fill(".ph-w input", "真抠门")
@@ -181,7 +183,7 @@ def phone(b, base, shots):
     p.pg.reload()
     p.pg.wait_for_timeout(300)
     check("刷新：还开着", p.open() and "phone=1" in p.url())
-    p.pg.click("a.ph-x")
+    p.pg.click("a.ph-x:visible")
     p.pg.wait_for_timeout(350)
     check("刷新后再关：地址去掉 phone", not p.pg.locator(".ph").count() and "phone=1" not in p.url())
     check("控制台干净", not [x for x in p.errors if "400" not in x and "ERR_FAILED" not in x], p.errors)
@@ -223,7 +225,8 @@ def tabs(b, base, shots, name, **ctx):
     check(name + "：前进", on().startswith("积分"), on())
     pg.click(".tabs a:has-text('交易')")
     pg.click("a.ph-i")
-    check(name + "：换了页签再开手机，地址对", p.open() and p.url() == "/?player=alpha&tab=orders&phone=1", p.url())
+    check(name + "：换了页签再开手机，地址对（没有新的停在主屏）", p.open() and p.url() == "/?player=alpha&tab=orders&phone=home",
+          p.url())
     pg.go_back()
     pg.wait_for_timeout(350)
     check(name + "：关上手机还在这个页签", on() == "交易" and not pg.locator(".ph").count())
@@ -283,6 +286,7 @@ def refresh(b, base, t):
     """盘中自刷（改成 0.6 秒一次）：开着手机、打着字，别的照换。"""
     p = Page(b, base, "/?player=alpha&tab=holdings", **DESK)
     p.pg.click("a.ph-i")
+    p.pg.click("a.ph-a[data-app='msg']")
     p.pg.fill(".ph-w input", "打到一半")
     was = p.pg.inner_text("main>.hero .big")
     t.feed.set("600000", 12.5, prev_close=11.0)
@@ -326,11 +330,16 @@ def mobile(b, base, shots):
     p.ctx.close()
 
 
+SHOT_NAME = "截图_1217_小手机分组_%s.png"
+VIS = ".ph-app:not([hidden]) .ca-mo:not([hidden])"         # 露着的那个月
+
+
 def calendar(b, base, t, shots):
-    """日历（12/16）：本月两条日历（一条过去的直接写进数据）、一条以后的约单、一条已经对过成交的约单；跨元旦那个月看休市变灰。
-    开、关、翻月、点日子都不重新加载；七列等宽、每格数字的位置一样；手机 390 / 360 不横滑；没脚本也能用。"""
+    """小手机的主屏和应用（12/17）：页头只有小手机；点开是主屏（信息、日历两格），点进去整台手机换成那个应用，「‹」回主屏。
+    日历：本月两条日历（一条过去的直接写进数据）、一条以后的约单、一条已经对过成交的约单；跨元旦那个月看休市变灰。
+    开、关、换应用、翻月、点日子都不重新加载；换应用手机一样大；七列等宽、每格数字的位置一样；手机 390 / 360 不横滑；没脚本也能用。"""
     from ashare_sim import datebook, plans
-    Page(b, base, "/?player=alpha&tab=orders", **DESK).ctx.close()      # 第一次打开：全记成看过，不亮
+    Page(b, base, "/?player=alpha&tab=orders&phone=1", **DESK).ctx.close()      # 前面几节留下的纸条看过；日历第一次打开不亮
     t.run_cmd("约单 12-18 美光财报后 高开不追，回踩接 200 股")
     t.run_cmd("日历 12-24 长江电力除息")
     t.run_cmd("日历 1-15 澜起年报预告")
@@ -345,31 +354,40 @@ def calendar(b, base, t, shots):
                        "made": "2026-12-01T10:00:00+08:00", "status": "open"})
     st["next"] += 1
     store.save_json(datebook.FILE, st)
+    size = """() => { const r = document.querySelector("section.ph").getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }"""
 
     p = Page(b, base, "/?player=alpha&tab=orders", **DESK)
     main = p.pg.inner_text("main")
     check("日历：交易页没有约单了", "约单" not in main and "美光财报后" not in main and "今日委托" in main)
-    if shots:
-        p.pg.screenshot(path=os.path.join(shots, "日历_交易页.png"), full_page=True)
-    ph, ca = p.pg.locator("a.ph-i").bounding_box(), p.pg.locator("a.ca-i").bounding_box()
-    check("日历：图标在小手机左边、一样大、一样高", ca["x"] + ca["width"] < ph["x"] and (ca["width"], ca["height"], ca["y"])
-          == (ph["width"], ph["height"], ph["y"]), (ca, ph))
-    check("日历：新写的亮小点", p.pg.locator("a.ca-i i").count() == 1)
+    check("页头只有小手机", p.pg.locator("main a.ca-i").count() == 0 and p.pg.locator("main a.ph-i").count() == 1)
+    check("只有日历有新的：页头小手机亮小点", p.pg.locator("a.ph-i i").count() == 1)
     loads = p.loads
-    p.pg.click("a.ca-i")
+    p.pg.click("a.ph-i")
     p.pg.wait_for_timeout(500)
-    check("日历：开了、没重新加载", p.pg.locator("section.ca").is_visible() and p.loads == loads and p.url().endswith("&cal=1"),
-          (p.loads, p.url()))
-    an = p.pg.evaluate("""() => [".ca", ".ca-bg"].map(s => { const c = getComputedStyle(document.querySelector(s));
+    check("没有新纸条：停在主屏", p.pg.locator(".ph-home").is_visible() and p.url().endswith("&phone=home"), p.url())
+    an = p.pg.evaluate("""() => [".ph", ".ph-bg"].map(s => { const c = getComputedStyle(document.querySelector(s));
                            return [c.animationName, c.animationDuration]; })""")
-    check("日历：过场跟小手机一样", an == [["ph-up", "0.42s"], ["ph-in", "0.3s"]], an)
-    same = p.pg.evaluate("""() => { const a = getComputedStyle(document.querySelector(".ca")), keys = ["position", "right", "bottom",
-                           "height", "width", "borderRadius", "backgroundColor", "boxShadow"]; return keys.map(k => a[k]); }""")
-    check("日历：盒子跟小手机一个尺寸", same[3] == "544px" and same[4] == "306px" and same[5] == "30px", same)
-    check("日历：开了小点灭", p.pg.locator("a.ca-i i").count() == 0)
-    check("日历：服务端记成看过", until(lambda: store.load_json("board_seen.json", {}).get("alpha", {}).get("cal")
-                                         == list(datebook.last_ids("alpha"))))
-    m = p.pg.evaluate("""() => { const mo = document.querySelector(".ca-mo:not([hidden])"),
+    check("主屏：过场照旧", an == [["ph-up", "0.42s"], ["ph-in", "0.3s"]], an)
+    apps = p.pg.evaluate("""() => [...document.querySelectorAll(".ph-home a.ph-a")].map(a => [a.dataset.app, a.innerText.trim(),
+                           !!a.querySelector("i"), a.getBoundingClientRect().width])""")
+    print("    主屏：%s" % apps)
+    check("主屏：信息、日历、通知三格，日历亮小点",
+          [x[:3] for x in apps] == [["msg", "信息", False], ["cal", "日历", True], ["notice", "通知", False]], apps)
+    grid = p.pg.evaluate("""() => getComputedStyle(document.querySelector(".ph-ap")).gridTemplateColumns""")
+    check("主屏：四列（留着以后加的位置）", len(grid.split()) == 4, grid)
+    s0 = p.pg.evaluate(size)
+    check("盒子跟原来的小手机一个尺寸", s0[2:] == [306, 544], s0)
+    if shots:
+        p.pg.screenshot(path=os.path.join(shots, SHOT_NAME % "电脑_主屏"))
+    p.pg.click("a.ph-a[data-app='cal']")
+    p.pg.wait_for_timeout(300)
+    check("进日历：没重新加载、地址跟着变", p.pg.locator(".ph-app[data-app='cal']").is_visible() and p.loads == loads
+          and p.url().endswith("&cal=1") and not p.pg.locator(".ph-home").is_visible(), (p.loads, p.url()))
+    check("进日历：一样大", p.pg.evaluate(size) == s0, p.pg.evaluate(size))
+    check("进日历：日历那格小点灭、页头也不亮", p.pg.locator(".ph-a[data-app='cal'] i").count() == 0)
+    check("进日历：服务端记成看过", until(lambda: store.load_json("board_seen.json", {}).get("alpha", {}).get("cal")
+                                           == list(datebook.last_ids("alpha"))))
+    m = p.pg.evaluate("""(vis) => { const mo = document.querySelector(vis),
           cells = [...mo.querySelectorAll(".ca-ds > *")], heads = [...mo.querySelectorAll(".ca-w span")];
           const w = x => Math.round(x.getBoundingClientRect().width * 100) / 100;
           const off = [...mo.querySelectorAll(".ca-d b")].map(b => { const r = b.getBoundingClientRect(),
@@ -377,112 +395,151 @@ def calendar(b, base, t, shots):
                 Math.round((r.top - c.top) * 100) / 100]; });
           const rows = [...mo.querySelectorAll(".ca-l .ca-dt")].map(x => Math.round(x.getBoundingClientRect().left * 100) / 100);
           return {cells: [...new Set(cells.map(w))], heads: [...new Set(heads.map(w))], off: [...new Set(off.map(String))],
-                  rows: [...new Set(rows)], n: cells.length, title: mo.querySelector(".ca-t b").textContent}; }""")
+                  rows: [...new Set(rows)], n: cells.length, title: mo.querySelector(".ca-t b").textContent}; }""", VIS)
     print("    七列宽 %s（表头 %s），数字偏移 %s，清单日期左边 %s，%s" % (m["cells"], m["heads"], m["off"], m["rows"], m["title"]))
     near = lambda xs: max(xs) - min(xs) < 0.1                                        # noqa: E731  排版的最小单位是 1/64px
     check("日历：七列等宽、跟表头一样", near(m["cells"] + m["heads"]), m)
     check("日历：每格数字的位置一样", near([float(x.split(",")[0]) for x in m["off"]])
           and len({x.split(",")[1] for x in m["off"]}) == 1, m["off"])
     check("日历：清单左边对齐", len(m["rows"]) == 1, m["rows"])
-    lst = p.pg.inner_text(".ca-mo:not([hidden]) .ca-l")
+    lst = p.pg.inner_text(VIS + " .ca-l")
     check("日历：本月有事的按日子列出来", [lst.index(x) for x in ("工商银行分红到账", "周四缩量", "美光财报后", "长江电力除息")]
           == sorted(lst.index(x) for x in ("工商银行分红到账", "周四缩量", "美光财报后", "长江电力除息")), lst)
-    p.pg.click(".ca-mo:not([hidden]) details.ca-pl:has-text('周四缩量') summary")
+    p.pg.click(VIS + " details.ca-pl:has-text('周四缩量') summary")
     p.pg.wait_for_timeout(150)
-    check("日历：约单点开是打算和对上的成交", p.pg.locator(".ca-mo:not([hidden]) details[open]").inner_text().count("放量跌破就减一半") == 1
-          and "当天：卖 示例甲(600000) 100 股" in p.pg.locator(".ca-mo:not([hidden]) details[open]").inner_text())
+    check("日历：约单点开是打算和对上的成交", p.pg.locator(VIS + " details[open]").inner_text().count("放量跌破就减一半") == 1
+          and "当天：卖 示例甲(600000) 100 股" in p.pg.locator(VIS + " details[open]").inner_text())
     if shots:
-        p.pg.screenshot(path=os.path.join(shots, "日历_电脑.png"))
-    p.pg.click(".ca-mo:not([hidden]) a.ca-d[data-d='2026-12-24']")
-    vis = p.pg.evaluate("() => [...document.querySelectorAll('.ca-mo:not([hidden]) .ca-r')].filter(r => !r.hidden).map(r => r.dataset.d)")
+        p.pg.screenshot(path=os.path.join(shots, SHOT_NAME % "电脑_日历"))
+    p.pg.click(VIS + " a.ca-d[data-d='2026-12-24']")
+    vis = p.pg.evaluate("(v) => [...document.querySelectorAll(v + ' .ca-r')].filter(r => !r.hidden).map(r => r.dataset.d)", VIS)
     check("日历：点哪天只列哪天", vis == ["2026-12-24"], vis)
-    p.pg.click(".ca-mo:not([hidden]) a.ca-d[data-d='2026-12-24']")
-    vis = p.pg.evaluate("() => [...document.querySelectorAll('.ca-mo:not([hidden]) .ca-r')].filter(r => !r.hidden).length")
+    p.pg.click(VIS + " a.ca-d[data-d='2026-12-24']")
+    vis = p.pg.evaluate("(v) => [...document.querySelectorAll(v + ' .ca-r')].filter(r => !r.hidden).length", VIS)
     check("日历：再点一下回到整个月", vis == 4, vis)
-    p.pg.click(".ca-mo:not([hidden]) a.ca-a[aria-label='下个月']")
+    p.pg.click(VIS + " a.ca-a[aria-label='下个月']")
     gray = p.pg.evaluate("""() => ["2027-01-01", "2027-01-02", "2027-01-04"].map(d =>
           getComputedStyle(document.querySelector('.ca-d[data-d="' + d + '"] b')).color)""")
-    check("日历：翻到 1 月、元旦和周末淡灰", p.pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2027 年 1 月"
+    check("日历：翻到 1 月、元旦和周末淡灰", p.pg.inner_text(VIS + " .ca-t b") == "2027 年 1 月"
           and gray[0] == gray[1] == "rgb(185, 181, 168)" and gray[2] == "rgb(31, 30, 29)", gray)
-    if shots:
-        p.pg.screenshot(path=os.path.join(shots, "日历_一月.png"))
     for _ in range(2):
-        p.pg.click(".ca-mo:not([hidden]) a.ca-a[aria-label='下个月']")
-    check("日历：后三个月到头", p.pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2027 年 3 月"
-          and p.pg.locator(".ca-mo:not([hidden]) a.ca-a[aria-label='下个月']").count() == 0)
+        p.pg.click(VIS + " a.ca-a[aria-label='下个月']")
+    check("日历：后三个月到头", p.pg.inner_text(VIS + " .ca-t b") == "2027 年 3 月"
+          and p.pg.locator(VIS + " a.ca-a[aria-label='下个月']").count() == 0)
     for _ in range(4):
-        p.pg.click(".ca-mo:not([hidden]) a.ca-a[aria-label='上个月']")
-    check("日历：上个月到头", p.pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2026 年 11 月"
-          and p.pg.locator(".ca-mo:not([hidden]) a.ca-a[aria-label='上个月']").count() == 0 and p.loads == loads)
+        p.pg.click(VIS + " a.ca-a[aria-label='上个月']")
+    check("日历：上个月到头", p.pg.inner_text(VIS + " .ca-t b") == "2026 年 11 月"
+          and p.pg.locator(VIS + " a.ca-a[aria-label='上个月']").count() == 0 and p.loads == loads)
+    p.pg.click(VIS + " a.ph-bk")
+    p.pg.wait_for_timeout(200)
+    check("‹：回主屏、一样大", p.pg.locator(".ph-home").is_visible() and p.url().endswith("&phone=home")
+          and p.pg.evaluate(size) == s0, p.url())
+    p.pg.click("a.ph-a[data-app='msg']")
+    p.pg.wait_for_timeout(300)
+    check("进信息：一样大、能递话", p.pg.locator(".ph-w input").is_visible() and p.url().endswith("&phone=1")
+          and p.pg.evaluate(size) == s0, p.url())
+    p.pg.click(".ph-app[data-app='msg'] a.ph-bk")
+    p.pg.click("a.ph-a[data-app='cal']")
+    check("再进日历：回到这个月", p.pg.inner_text(VIS + " .ca-t b") == "2026 年 12 月")
     p.pg.keyboard.press("Escape")
     p.pg.wait_for_timeout(400)
-    check("日历：Esc 关上、地址回来", p.pg.locator("section.ca").count() == 0 and p.url() == "/?player=alpha&tab=orders", p.url())
-    p.pg.click("a.ca-i")
+    check("Esc 关上、地址回来", p.pg.locator("section.ph").count() == 0 and p.url() == "/?player=alpha&tab=orders", p.url())
+    n = p.pg.evaluate("history.length")
+    p.pg.click("a.ph-i")
     p.pg.wait_for_timeout(450)
-    check("日历：再打开回到这个月", p.pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2026 年 12 月")
-    p.pg.click("a.ca-bg", position={"x": 20, "y": 20})
-    p.pg.wait_for_timeout(400)
-    check("日历：点遮罩关上", p.pg.locator("section.ca").count() == 0 and p.loads == loads)
-    p.pg.click("a.ca-i")
-    p.pg.wait_for_timeout(450)
+    p.pg.click("a.ph-a[data-app='cal']")
+    p.pg.click(VIS + " a.ph-bk")
     p.pg.go_back()
     p.pg.wait_for_timeout(400)
-    check("日历：返回键关上", p.pg.locator("section.ca").count() == 0)
+    check("换了几个应用，返回键一下就关上", p.pg.locator("section.ph").count() == 0 and p.pg.evaluate("history.length") == n,
+          (p.pg.locator("section.ph").count(), p.pg.evaluate("history.length"), n, p.url()))
     p.pg.click("a.tab[href$='tab=holdings']")
     p.pg.wait_for_timeout(600)
-    p.pg.click("a.ca-i")
-    p.pg.wait_for_timeout(450)
-    check("日历：换了页签照样开、回到这个月", p.pg.locator("section.ca").is_visible() and p.url() == "/?player=alpha&tab=holdings&cal=1"
-          and p.pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2026 年 12 月", p.url())
-    p.pg.click(".ca-mo:not([hidden]) a.ca-x")
-    p.pg.wait_for_timeout(400)
     p.pg.click("a.ph-i")
-    p.pg.wait_for_timeout(500)
-    check("日历：小手机照旧", p.open() and p.pg.locator("section.ca").count() == 0)
-    check("日历：没报错", not p.errors, p.errors)
+    p.pg.wait_for_timeout(450)
+    p.pg.click("a.ph-a[data-app='cal']")
+    check("换了页签照样开", p.pg.locator(".ph-app[data-app='cal']").is_visible() and p.url() == "/?player=alpha&tab=holdings&cal=1",
+          p.url())
+    p.pg.click(VIS + " a.ca-x")
+    p.pg.wait_for_timeout(400)
+    t.run_cmd("日历 12-28 关着时记的")
+    p.pg.evaluate("() => document.querySelector('a.tab[href$=\"tab=orders\"]').click()")
+    p.pg.wait_for_selector("a.ph-i i", state="attached", timeout=4000)
+    p.pg.click("a.ph-i")
+    p.pg.wait_for_timeout(450)
+    check("换页签带来的新日历：主屏那格亮、里面有", p.pg.locator(".ph-a[data-app='cal'] i").count() == 1
+          and p.pg.evaluate("() => document.querySelector('.ph-app[data-app=\"cal\"]').textContent.includes('关着时记的')"))
+    p.pg.keyboard.press("Escape")
+    p.pg.wait_for_timeout(400)
+    commands.run("alpha", "纸条 有新纸条直接进信息", with_briefing=False)
+    p.pg.wait_for_timeout(1500)                                          # 关着时轮询（改快了）取到新纸条
+    p.pg.click("a.ph-i")
+    p.pg.wait_for_timeout(450)
+    check("有新纸条：直接进信息", p.pg.locator(".ph-app[data-app='msg']").is_visible() and "有新纸条直接进信息" in p.text()
+          and p.url().endswith("&phone=1"), p.url())
+    check("没报错", not p.errors, p.errors)
     p.ctx.close()
     p = Page(b, base, "/?player=alpha&tab=orders", **DESK)
-    check("日历：看过了，刷新也不亮", p.pg.locator("a.ca-i i").count() == 0)
+    check("刷新：没进去看的日历还亮着（信息看过了）", p.pg.locator("a.ph-i i").count() == 1 and False not in notes_seen())
     p.ctx.close()
 
     for w, h in ((390, 844), (360, 740)):
         p = Page(b, base, "/?player=alpha&tab=holdings", **dict(PHONE, viewport={"width": w, "height": h}))
-        p.pg.tap("a.ca-i")
+        p.pg.tap("a.ph-i")
         p.pg.wait_for_timeout(550)
-        box = p.pg.locator("section.ca").bounding_box()
-        wide = p.pg.evaluate("""() => [document.documentElement.scrollWidth, document.documentElement.clientWidth,
-              ...[...document.querySelectorAll(".ca-mo:not([hidden]) .ca-c, .ca-mo:not([hidden]) .ca-g, .ca-mo:not([hidden]) .ca-l")]
-              .map(x => x.scrollWidth - x.clientWidth)]""")
-        print("    %d 宽：盒子 %s，页面 %s / %s，里面多出来的 %s" % (w, box, wide[0], wide[1], wide[2:]))
-        check("日历 %d：在屏幕里" % w, box["x"] >= 0 and box["x"] + box["width"] <= w and box["y"] + box["height"] <= h, box)
-        check("日历 %d：不横滑" % w, wide[0] <= wide[1] and not any(wide[2:]), wide)
-        hero = p.pg.evaluate("""() => { const a = document.querySelector(".who").getBoundingClientRect(),
-              c = document.querySelector(".ca-i").getBoundingClientRect(); return a.right <= c.left; }""")
-        check("日历 %d：名字不压图标" % w, hero)
-        if shots and w == 390:
-            p.pg.screenshot(path=os.path.join(shots, "日历_手机.png"))
-        if shots and w == 360:
-            p.pg.screenshot(path=os.path.join(shots, "日历_手机360.png"))
+        if p.pg.locator(".ph-app[data-app='msg']").is_visible():
+            p.pg.tap("a.ph-bk:visible")
+            p.pg.wait_for_timeout(200)
+        sizes, wides = [], []
+        for k in ("home", "msg", "cal"):
+            if k != "home":
+                p.pg.tap("a.ph-a[data-app='%s']" % k)
+                p.pg.wait_for_timeout(250)
+            if shots and w == 390 and k in ("home", "msg"):
+                p.pg.screenshot(path=os.path.join(shots, SHOT_NAME % ("手机390_" + ("主屏" if k == "home" else "信息"))))
+            sizes.append(p.pg.evaluate(size))
+            wides.append(p.pg.evaluate("""() => [document.documentElement.scrollWidth, document.documentElement.clientWidth,
+                  ...[...document.querySelectorAll("section.ph, section.ph *")].filter(x => x.offsetParent !== null
+                     && /auto|scroll/.test(getComputedStyle(x).overflowX) || x.matches("section.ph"))
+                  .filter(x => x.scrollWidth > x.clientWidth).map(x => x.className + " " + (x.scrollWidth - x.clientWidth))]"""))
+            if k == "cal":
+                m = p.pg.evaluate("""() => { const mo = document.querySelector(".ph-app[data-app='cal'] .ca-mo:not([hidden])");
+                      return [...new Set([...mo.querySelectorAll(".ca-ds > *, .ca-w span")].map(x =>
+                             Math.round(x.getBoundingClientRect().width * 100) / 100))]; }""")
+            if k != "home":
+                p.pg.tap("a.ph-bk:visible")
+                p.pg.wait_for_timeout(250)
+        print("    %d 宽：主屏/信息/日历 盒子 %s，页面和里面多出来的 %s，七列 %s" % (w, sizes, wides, m))
+        check("%d：三屏一样大、在屏幕里" % w, sizes[0] == sizes[1] == sizes[2] and sizes[0][0] >= 0
+              and sizes[0][0] + sizes[0][2] <= w and sizes[0][1] + sizes[0][3] <= h, sizes)
+        check("%d：不横滑（页面和手机里面）" % w, all(x[0] <= x[1] and not x[2:] for x in wides), wides)
+        check("%d：日历七列等宽" % w, len(m) == 1 or max(m) - min(m) < 0.1, m)
         p.ctx.close()
 
-    for name, kw in (("日历没脚本", {"java_script_enabled": False}), ("日历脚本取不到", {})):
+    for name, kw in (("没脚本", {"java_script_enabled": False}), ("脚本取不到", {})):
         ctx = b.new_context(locale="zh-CN", **DESK, **kw)
         if not kw:
             ctx.route("**/board.js*", lambda r: r.abort())
         pg = ctx.new_page()
         pg.goto(base + "/?player=alpha&tab=orders")
-        pg.click("a.ca-i")
+        pg.click("a.ph-i")
         pg.wait_for_timeout(900)
-        check(name + "：链接打开", "cal=1" in pg.url and pg.locator("section.ca").is_visible())
-        pg.click(".ca-mo:not([hidden]) a.ca-a[aria-label='下个月']")
+        check(name + "：图标是链接，进信息", "phone=1" in pg.url and pg.locator(".ph-app[data-app='msg']").is_visible())
+        pg.click(".ph-app[data-app='msg'] a.ph-bk")
         pg.wait_for_timeout(900)
-        check(name + "：翻月", "cal=2027-01" in pg.url and pg.inner_text(".ca-mo:not([hidden]) .ca-t b") == "2027 年 1 月")
-        pg.click(".ca-mo:not([hidden]) a.ca-d[data-d='2027-01-15']")
+        check(name + "：‹ 是链接，回主屏", "phone=home" in pg.url and pg.locator(".ph-home").is_visible())
+        pg.click("a.ph-a[data-app='cal']")
+        pg.wait_for_timeout(900)
+        check(name + "：主屏的日历是链接", "cal=1" in pg.url and pg.locator(".ph-app[data-app='cal']").is_visible())
+        pg.click(VIS + " a.ca-a[aria-label='下个月']")
+        pg.wait_for_timeout(900)
+        check(name + "：翻月", "cal=2027-01" in pg.url and pg.inner_text(VIS + " .ca-t b") == "2027 年 1 月")
+        pg.click(VIS + " a.ca-d[data-d='2027-01-15']")
         pg.wait_for_timeout(900)
         check(name + "：点日子", "day=2027-01-15" in pg.url and pg.locator(".ca-d.on").count() == 1)
-        pg.click(".ca-mo:not([hidden]) a.ca-x")
+        pg.click(VIS + " a.ca-x")
         pg.wait_for_timeout(900)
-        check(name + "：链接关上", "cal=" not in pg.url and pg.locator("section.ca").count() == 0)
+        check(name + "：链接关上", "cal=" not in pg.url and pg.locator("section.ph").count() == 0)
         ctx.close()
 
 
@@ -500,16 +557,24 @@ def old_way(b, base, name, **kw):
     pg.click(".ph-e button[value='🎉']")
     pg.wait_for_timeout(900)
     check(name + "：表单发出去、回到开着的手机", "phone=1" in pg.url and name in pg.inner_text(".ph-tl") and msgs()[-1] == ("🎉", name))
-    pg.click("a.ph-x")
+    pg.click("a.ph-x:visible")
     pg.wait_for_timeout(900)
     check(name + "：链接关上", "phone=1" not in pg.url and pg.locator("section.ph").count() == 0)
     ctx.close()
+
+
+def into_msg(p):
+    """点了页头的小手机：没有新纸条时停在主屏，再点「信息」那格。"""
+    p.pg.wait_for_timeout(300)
+    if p.pg.locator(".ph-home").is_visible():
+        p.pg.click("a.ph-a[data-app='msg']")
 
 
 def gone(b, base, srv):
     """看板重启过（令牌换了）：说一句，不死循环。"""
     p = Page(b, base, "/?player=alpha&tab=orders", **DESK)
     p.pg.click("a.ph-i")
+    into_msg(p)
     p.pg.wait_for_timeout(400)
     old, srv.token = srv.token, "another-token"
     p.pg.fill(".ph-w input", "重启以后")
@@ -529,6 +594,7 @@ def crowded(b, base):
     """轮询回 503（托管那头忙）：越问越慢，不当成会话过期，忙完接着来。"""
     p = Page(b, base, "/?player=alpha&tab=orders", **DESK)
     p.pg.click("a.ph-i")
+    into_msg(p)
     p.pg.wait_for_timeout(400)
     p.ctx.route("**/phone.json?*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"why": "这会儿忙"}'))
     n = len(p.reqs)
@@ -539,6 +605,41 @@ def crowded(b, base):
     p.ctx.unroute("**/phone.json?*")
     commands.run("alpha", "纸条 忙完以后来的", with_briefing=False)
     check("忙完：接着冒出来", until(lambda: not p.pg.wait_for_timeout(50) and "忙完以后来的" in p.text()))
+    p.ctx.close()
+
+
+def notices(b, base, shots):
+    """通知（12/17）：主屏第三格，有没看过的亮小点；点进去整台手机换成通知、新的在上，不重新加载，后台取一次那一页算看过；
+    后退关上、前进又开在通知（地址里的 phone=notice 认得），「‹」回主屏。"""
+    from ashare_sim import notice
+    with store.FileLock():
+        notice.add("alpha", "hall", "alpha 打开了打榜，每笔成交会自动传到大厅")
+        notice.add("alpha", "admin", "第二条")
+    p = Page(b, base, "/?player=alpha&tab=orders", **DESK)
+    loads = p.loads
+    check("通知：页头小手机亮", p.pg.locator("a.ph-i i").count() == 1)
+    p.pg.click("a.ph-i")
+    p.pg.wait_for_timeout(450)
+    check("通知：主屏上通知亮小点", p.pg.locator('.ph-home a.ph-a[data-app="notice"] i').count() == 1)
+    p.pg.click('.ph-home a.ph-a[data-app="notice"]')
+    p.pg.wait_for_timeout(300)
+    pane = p.pg.locator('.ph-app[data-app="notice"]')
+    rows = p.pg.evaluate("""() => [...document.querySelectorAll('.ph-app[data-app="notice"] li.nt-r')].map(r => r.innerText)""")
+    check("通知：进去了、地址跟着变", pane.is_visible() and p.url().endswith("&phone=notice"), p.url())
+    check("通知：新的在上", len(rows) == 2 and "第二条" in rows[0], rows)
+    check("通知：算看过", until(lambda: not notice.view("alpha")["new"]))
+    check("通知：主屏小点灭", p.pg.locator('.ph-home a.ph-a[data-app="notice"] i').count() == 0)
+    p.pg.go_back()                                       # 换应用不多压历史：后退就是关上
+    p.pg.wait_for_timeout(400)
+    check("通知：后退关上", not p.open() and p.url() == "/?player=alpha&tab=orders", p.url())
+    p.pg.go_forward()
+    p.pg.wait_for_timeout(400)
+    check("通知：前进又开在通知", p.open() and pane.is_visible() and p.url().endswith("&phone=notice"), p.url())
+    p.pg.click('.ph-app[data-app="notice"] a.ph-bk')
+    p.pg.wait_for_timeout(200)
+    check("通知：‹ 回主屏", p.pg.locator(".ph-home").is_visible() and p.url().endswith("&phone=home"), p.url())
+    check("通知：一次都没重新加载", p.loads == loads, (loads, p.loads))
+    check("通知：控制台干净", not p.errors, p.errors)
     p.ctx.close()
 
 
@@ -572,6 +673,7 @@ def main():
             old_way(b, base, "脚本取不到")
             crowded(b, base)
             calendar(b, base, t, a.shots)
+            notices(b, base, a.shots)
             gone(b, base, srv)
             b.close()
     finally:

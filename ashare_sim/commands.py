@@ -15,8 +15,8 @@ import sys
 import time
 import traceback
 
-from . import (allowance, board, briefing, config, datebook, employer, engine, hall, hallrank, marketdata, phone, plans, points,
-               pool, profile, quotes, review, rival, rules, store, tday, track, tradecal, watch)
+from . import (allowance, board, briefing, config, datebook, employer, engine, hall, hallrank, marketdata, notice, phone, plans,
+               points, pool, profile, quotes, review, rival, rules, store, tday, track, tradecal, watch)
 from .feeds.base import INDEX_SH
 
 RECENT = "recent_orders.json"
@@ -88,15 +88,21 @@ def cmd_avatar(player, args, accounts, orders):
         if err:
             return False, err
         return set_image(player, acct, data)
-    return profile.set_avatar(player, acct, args)
+    before = profile.get(acct).get("avatar")
+    ok, out = profile.set_avatar(player, acct, args)
+    if ok:
+        notice.avatar_changed(player, acct, before)    # 家里人小手机的「通知」里记一条（跟原来一样的不记）
+    return ok, out
 
 
 def set_image(player, acct, data):
     """换成图片头像：机的「头像 图=…」和看板上家里人上传都走这里。调用方拿着锁、负责存账本。
-    开着推大厅的，家里人的小手机里多一行系统消息；回执最后一句说会不会上大厅。"""
+    家里人小手机的「通知」里记一条「换了新头像」（开着推大厅的补一句会上榜）；回执最后一句说会不会上大厅。"""
+    before = profile.get(acct).get("avatar")
     ok, out = profile.set_image(player, acct, data)
     if ok:
-        out += "\n" + hall.avatar_changed(player, profile.display_name(acct, player))
+        notice.avatar_changed(player, acct, before, bool(hall.state(player).get("on")))
+        out += "\n" + hall.avatar_line(player)
     return ok, out
 
 

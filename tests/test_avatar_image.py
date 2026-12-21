@@ -21,14 +21,14 @@ from unittest import mock
 
 from PIL import Image
 
-from ashare_sim import commands, config, engine, hall, phone, profile, store
+from ashare_sim import commands, config, engine, hall, notice, phone, profile, store
 from . import loopback_connect
 from .test_hall import KEY, URL, HallCase, human
 from .test_share import ShareCase
 
 import board_server
 
-AVATAR_SAID = "%s 换了头像：这张会出现在大厅榜上"
+AVATAR_SAID = "%s 换了新头像\n这张会出现在大厅榜上"
 ALSO = "\n头像也会上榜"
 OPENED = "%s 打开了打榜，每笔成交会自动传到大厅\n榜上不公开成交，钱包、纸条、聊天都不传"
 
@@ -77,7 +77,12 @@ class ImageCase(HallCase):
 
     def sys_lines(self, player="alpha"):
         hall.wait()
-        return [x["text"] for x in phone.view(player)["items"] if x["k"] == "sys"]
+        """打榜那几条（12/17 起在小手机的「通知」里，旧的在前）。"""
+        return [x["text"] for x in reversed(notice.view(player)["items"]) if x["kind"] == "hall"]
+
+    def avatar_lines(self, player="alpha"):
+        """「换了新头像」那几条（通知里，旧的在前）。"""
+        return [x["text"] for x in reversed(notice.view(player)["items"]) if x["kind"] == "avatar"]
 
 
 class TestCommand(ImageCase):
@@ -215,15 +220,17 @@ class TestTell(ImageCase):
         self.run_cmd("建档 名字=溪")
         self.run_cmd("推大厅 开")
         out = self.run_cmd("头像 图=%s" % self.pic())
-        self.assertEqual(self.sys_lines(), [OPENED % "溪", AVATAR_SAID % "溪"])
+        self.assertEqual(self.sys_lines(), [OPENED % "溪"])
+        self.assertEqual(self.avatar_lines(), [AVATAR_SAID % "溪"])      # 12/17 起：换头像那条在通知里，补一句会上榜
         self.assertIn("大厅", out.splitlines()[-1])
-        self.run_cmd("头像 表情=🐟")                                  # 换成别的不说
-        self.assertEqual(len(self.sys_lines()), 2)
+        self.run_cmd("头像 表情=🐟")                                  # 换成别的：只说换了，不说上榜
+        self.assertEqual(self.avatar_lines(), [AVATAR_SAID % "溪", "溪 换了新头像"])
 
     def test_hall_off_says_nothing_then_opening_adds_half_line(self):
         self.cfg(hall_url=URL, hall_key=KEY)
         out = self.run_cmd("头像 图=%s" % self.pic())
         self.assertEqual(self.sys_lines(), [])
+        self.assertEqual(self.avatar_lines(), ["alpha 换了新头像"])        # 没开推大厅：不说上榜
         self.assertIn("大厅", out.splitlines()[-1])
         self.run_cmd("推大厅 开")
         self.assertEqual(self.sys_lines(), [OPENED % "alpha" + ALSO])

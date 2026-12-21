@@ -356,7 +356,7 @@ class TestBriefingAndBoard(PointsCase):
         self.assertIn("+3", h)                          # 和连赢那天的 1+2
         self.assertNotIn("钱包", h.split('class="panel"')[1])   # 积分自己一个页签，钱包是另一个
         # 没有兑换按钮：换是机的事
-        self.assertEqual(re.findall(r'<form method="post" action="([^"]+)"', h), [])
+        self.assertEqual(re.findall(r'<form method="post" action="([^"]+)"', on_screen(h)), [])
         self.assertNotIn("积分", board_server.page("alpha", token="t", tab="holdings")[1].split("</main>")[0]
                          .split('class="panel"')[1])
 

@@ -86,7 +86,7 @@ class TestOpenClose(PhoneCase):
         for tab in ("holdings", "orders", "pocket", "points", "profile"):
             h = self.page(tab=tab)
             self.assertIn('<a class="ph-i" href="/?player=alpha&amp;tab=%s&amp;phone=1"' % tab, h)
-            self.assertNotIn('<section class="ph"', h)
+            self.assertNotIn('<section class="ph"', h.split('<template id="cal">')[0])     # 关着那台在 <template> 里
             self.assertNotIn("周末一起看电影吧", h)              # 原来的位置不再画纸条
             self.assertNotIn("notecard", h)
             self.assertNotIn("以前的纸条", h)
@@ -363,7 +363,7 @@ class TestPost(ServerCase):
         st, _h, body = self.req(path="/?player=alpha&tab=orders&phone=1")
         self.assertEqual(st, 200)
         self.assertIn('<section class="ph"', body)
-        self.assertNotIn('<section class="ph"', self.req(path="/?player=alpha&tab=orders&phone=0")[2])
+        self.assertNotIn('<section class="ph"', self.req(path="/?player=alpha&tab=orders&phone=0")[2].split('<template id="cal">')[0])
 
 
 class TestOnlyFamilyMarksSeen(ServerCase):

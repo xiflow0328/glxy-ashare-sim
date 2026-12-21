@@ -4,16 +4,18 @@
   python3 -m ashare_sim.render --home 数据目录 [--player 机名] [--tab 页签] [--view 视图]
                                [--days 7|30|all] [--q 搜索词] [--page 页码]
                                [--base /站内前缀/] [--csrf 令牌] [--no-local-badge]
-                               [--hall-link /hall/] [--phone [--not-seen]] [--cal 1|2027-01 [--day 2026-12-24]]
+                               [--hall-link /hall/] [--phone[=home|=notice] [--not-seen]] [--cal 1|2027-01 [--day 2026-12-24]]
 
 跟打开本机看板一样：先撮合到期挂单、补记收盘日线（任何一次调用都会做），然后只读；
 页签红点照样记在数据目录的 board_seen.json。不算机看过早报，挂单提醒也留给机自己看。
 
   --tab     holdings / orders / pocket / points / profile（不认识的回持仓）
   --view    history（交易页签里的历史成交）、flow（积分明细）、notes（老地址：等于 --phone）
-  --phone   小手机开着（页面地址里 phone=1 的时候给）；打开就算家里人看过了
+  --phone   小手机开着、进的是信息（页面地址里 phone=1 的时候给）；打开就算家里人看过了纸条
+            --phone=home 是停在主屏（页面地址里 phone=home），什么都不算看过
+            --phone=notice 是进通知（页面地址里 phone=notice），打开就算看过通知（--not-seen 不算）
   --phone-json   不画整页，只打一行 JSON：开着的小手机那一段（pages.phone_part），给页面上的脚本用；不撮合、不取行情
-  --cal     日历开着（页面地址里 cal= 的时候给；1 是这个月，2027-01 是看哪个月），--day 是点了哪天；打开就算看过（--not-seen 不算）
+  --cal     小手机开着、进的是日历（页面地址里 cal= 的时候给；1 是这个月，2027-01 是看哪个月），--day 是点了哪天；打开就算看过（--not-seen 不算）
   --not-seen   手机照样开着，但不算看过：浏览器说这次请求是别的网站发起的（Sec-Fetch-Site 不是 same-origin / none）时给
   --base    页面里站内链接和表单 action 的前缀，默认 "/"
   --csrf    表单里隐藏令牌字段的值，默认空；校验是调用方的事
@@ -55,7 +57,7 @@ def _args(argv):
     ap.add_argument("--csrf", default="")
     ap.add_argument("--no-local-badge", dest="badge", action="store_false")
     ap.add_argument("--hall-link")
-    ap.add_argument("--phone", action="store_true")
+    ap.add_argument("--phone", nargs="?", const="1", choices=("1", "home", "notice"))
     ap.add_argument("--phone-json", action="store_true")
     ap.add_argument("--not-seen", dest="seen", action="store_false")
     ap.add_argument("--cal")
@@ -93,7 +95,7 @@ def main(argv=None, stdout=None):
             return EXIT.get(status, 1)
         status, body = pages.page(a.player, a.csrf, a.tab, a.view, a.days, a.q, a.page,
                                   base=a.base, local_only_badge=a.badge, error_detail=False,
-                                  hall_link=a.hall_link, phone="1" if a.phone else None, seen=a.seen,
+                                  hall_link=a.hall_link, phone=a.phone, seen=a.seen,
                                   cal=a.cal, day=a.day)
     except Exception:
         traceback.print_exc(file=sys.stderr)

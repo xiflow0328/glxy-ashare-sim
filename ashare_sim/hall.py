@@ -17,13 +17,15 @@
   - 收盘后：最近一个收过盘的交易日还没推过，就推一次（兜底，盘中推过也照推）；
   - 同一台机两次推至少隔 GAP 秒，中间的新成交并进下一次：盘中被节流压住的，到点后台自己再推一次
     （长开着的进程里；命令行跑完就退的，等下一次有人调用）。
-打开、关掉都让家里人知道：小手机时间线里自动多一行系统消息（_tell）。真的会开始传才说会传：打开时地址、钥匙都配好的当场说，
+打开、关掉都让家里人知道：小手机「通知」里自动多一条（_tell，12/17 以前是信息时间线里的一行小灰字）。真的会开始传才说会传：打开时地址、钥匙都配好的当场说，
 没配好的等第一次真推成功再说；这个版本以前就开着的，也是第一次真推成功时补一条。一次开只说一条。
 失败了按 BACKOFF 退避；大厅明确拒收（回了原因）的，这些成交不再推，有了新成交或者下一个收盘后再推。
 
 出门的规矩：只连 hall_url 这一个地址（push_url = hall_url + /hall/push；默认不走代理，config.json 写了 hall_proxy 才走）；必须 https、验证书；
 不跟跳转；超时 TIMEOUT 秒；回包超过 REPLY_MAX 不要。钥匙只放在请求头里，不进回执、看板、状态文件和标准错误。
 推失败绝不影响撮合和别的命令：自动推在后台线程里发，出了什么错都自己吞掉，写一行标准错误。
+新版本提醒：推成了的回包里大厅可以多带 latest（{"version": "beta8", "url": 去哪下}），比自己的版本（RELEASE）新，
+小手机「通知」里记一条，同一个版本只记一次（notice.got_latest）。只看已有的推送回包，不为这个另连任何地址；没开推大厅就不提醒。
 
 状态记在数据目录的 hall.json：{机名: {on, told, day, sent, pushed, fails, retry_at, claim, last}}，坏了就当没有（= 关着）。
   told 这一次打开跟家里人说过没有（开着却没有这一项 = 有这一项之前就开着的）；
@@ -46,7 +48,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from . import config, engine, phone, profile, store, tradecal
+from . import config, engine, notice, profile, store, tradecal
 
 VERSION = 1
 STATE = "hall.json"
@@ -86,11 +88,10 @@ WHAT = ("推出去的：档案（名字、厂商、型号、头像、股龄、�
         "全部成交（日期、时间、代码、买卖、股数、价格、手续费）和积分换来的本金；钱包、纸条、设置都不推。")
 TELL = "家里人会在小手机里看到这件事。"
 _TO_HALL = "每笔成交会自动传到大厅\n榜上不公开成交，钱包、纸条、聊天都不传"       # 一句一行，别写长
-SAY_ON = "%s 打开了打榜，" + _TO_HALL          # 这三句是给家里人看的（小手机里的系统消息），%s 是机的名字
+SAY_ON = "%s 打开了打榜，" + _TO_HALL          # 这几句是给家里人看的（小手机「通知」里），%s 是机的名字
 SAY_BEEN_ON = "%s 开着打榜，" + _TO_HALL
 SAY_OFF = "%s 关了打榜，之后的成交不再上传"
 SAY_ONCE = "%s 往大厅传了一次成交\n榜上不公开成交"     # 关着的时候敲「推大厅 现在」
-SAY_AVATAR = "%s 换了头像：这张会出现在大厅榜上"        # 开着推大厅时换成图片头像
 SAY_AVATAR_TOO = "\n头像也会上榜"                       # 图片头像的机打开推大厅：打开那条后面补这半句
 AVATAR_ON = "推大厅开着：这张会随档案推到大厅，出现在榜上。"
 AVATAR_OFF = "打开推大厅以后，这张会随档案推到大厅，出现在榜上。"
@@ -565,7 +566,11 @@ def send(url, key, payload):
     if obj["ok"] and 200 <= status < 300:
         rank = obj.get("rank")
         ok_rank = isinstance(rank, int) and not isinstance(rank, bool) and rank >= 1
-        return {"ok": True, "rank": rank if ok_rank else None}
+        out = {"ok": True, "rank": rank if ok_rank else None}
+        latest = notice.latest_of(obj.get("latest"))           # 大厅说有新版本（比自己新才有）
+        if latest:
+            out["latest"] = latest
+        return out
     if not obj["ok"] and 400 <= status < 500 and status != 429 and isinstance(obj.get("error"), str):
         return {"ok": False, "rejected": True, "error": _clean(obj["error"]) or "（大厅没说原因）"}
     print("[hall] 推大厅：大厅这次没处理（HTTP %s）" % status, file=sys.stderr)
@@ -600,7 +605,7 @@ def _record(player, res, day, sent=None):
     _change(player, fn)
 
 
-# ── 告诉家里人（小手机里的系统消息）──
+# ── 告诉家里人（小手机的「通知」）──
 
 def _ready(player):
     """现在打开的话真的会开始传：地址、钥匙、代理都写对了。"""
@@ -612,9 +617,9 @@ def _ready(player):
 
 
 def _tell(player, text, told=None):
-    """往这台机的小手机里添一行，写进去了才记 told。在数据目录的锁里调。出了错不挡开关和推送：没记上 told 的，下次推成再说。"""
+    """往这台机小手机的「通知」里添一条，写进去了才记 told。在数据目录的锁里调。出了错不挡开关和推送：没记上 told 的，下次推成再说。"""
     try:
-        phone.system(player, text)
+        notice.add(player, "hall", text)
         if told is not None:
             _change(player, lambda s: s.__setitem__("told", told))
     except Exception:
@@ -630,13 +635,18 @@ def _image_of(payload):
     return (payload["machine"].get("avatar") or {}).get("kind") == "image"
 
 
-def avatar_changed(player, name):
-    """刚换成图片头像（commands.set_image，在数据目录的锁里调）：开着推大厅的，家里人的小手机里说一声。
-    返回机那边回执最后那一句。"""
-    if state(player).get("on"):
-        _tell(player, SAY_AVATAR % name)
-        return AVATAR_ON
-    return AVATAR_OFF
+def avatar_line(player):
+    """刚换成图片头像（commands.set_image）：机那边回执最后那一句，会不会上大厅。家里人那边的「换了新头像」是 notice 记的。"""
+    return AVATAR_ON if state(player).get("on") else AVATAR_OFF
+
+
+def _latest(home, player, res):
+    """推成了、回包里说有新版本：记进这台机的通知（同一个版本只记一次）。在锁外调。"""
+    if not res.get("latest"):
+        return
+    with store.FileLock():
+        if config.home() == home:                    # 进程换了数据目录：不往别的桌写
+            notice.got_latest(player, res["latest"])
 
 
 def _told(home, player, name, image=False):
@@ -686,6 +696,7 @@ def _deliver(jobs, home):
             _record(player, res, day, fingerprint(payload))
             if res["ok"]:
                 _told(home, player, payload["machine"]["name"], _image_of(payload))
+                _latest(home, player, res)
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
@@ -898,6 +909,7 @@ def push_now(job):
                 with store.FileLock():
                     _tell(player, SAY_ONCE % payload["machine"]["name"])
             _told(config.home(), player, payload["machine"]["name"], _image_of(payload))
+            _latest(config.home(), player, res)
     except Exception:
         traceback.print_exc(file=sys.stderr)
     if res["ok"]:

@@ -5,14 +5,14 @@
 人打开看板跟在命令行里敲一条给人用的命令一样：先把到期的挂单撮合、补记收盘日线、
 收盘后结钱包（这些任何一次调用都会做），然后只读。不算机看过早报，挂单提醒也留给机自己看。
 另外只写 board_seen.json（人看过哪些页签、日历里看到第几条，只给小红点用）；打开小手机的那一次，把机的纸条和海报记成看过
-（phone.opened）。
+（phone.opened），打开通知那一次把通知记成看过（notice.opened）。
 """
 import re
 import sys
 from datetime import date, timedelta
 
-from . import (allowance, config, datebook, employer, engine, hall, phone as handset, points, profile, quotes, review,
-               rival, sector_ruler, store, tday, track, tradecal, ui, watch)
+from . import (allowance, config, datebook, employer, engine, hall, notice, phone as handset, points, profile, quotes,
+               review, rival, sector_ruler, store, tday, track, tradecal, ui, watch)
 from .feeds.base import INDEX_SH
 from .rules import quote_date
 from .ui import FLOW_RECENT, HIST_DAYS, HIST_DEFAULT, TABS, _md
@@ -208,6 +208,7 @@ def gather(player, accounts, orders):
         "rows": chart_rows, "high": high, "high_day": None if not target else _day_label(target, today),
         "holdings": holdings, "fills": fills, "pend": pend, "pocket": pocket,
         "phone": handset.view(player),
+        "notice": notice.view(player),              # 小手机的「通知」：系统自己说的话（推大厅开关、换头像、新版本）
         "week": _week(player, deps, pf.get("sectors") or ()),
         "points": score, "deposited": engine.deposited(acct),
         "watch": [{"code": c, "name": (qs.get(c) or {}).get("name") or c,
@@ -257,9 +258,10 @@ def cal_pick(c, cal, day):
     c["open"] = True
 
 
-def mark_cal(vm, opened):
+def mark_cal(vm, opened, save=True):
     """日历图标的小红点：机新写的日历条目或约单（编号比上次打开日历时看到的大），人还没看过就亮。打开就算看过；
-    第一次（board_seen.json 里还没有这一项）不亮，全记成看过。记在 board_seen.json 里这台机的 "cal"：[日历条目, 约单]。"""
+    第一次（board_seen.json 里还没有这一项）不亮，全记成看过。记在 board_seen.json 里这台机的 "cal"：[日历条目, 约单]。
+    save=False：只算亮不亮，什么都不写（phone.json 用）。"""
     c = vm.get("cal")
     if not c:
         return
@@ -272,7 +274,7 @@ def mark_cal(vm, opened):
             had = None
         c["new"] = bool(had) and not opened and any(a > b for a, b in zip(now, had))
         want = now if opened or had is None else had          # 编号只往上涨：撤掉的不用往回记
-        if want != had:
+        if want != had and save:
             mine["cal"] = want
             store.save_json(SEEN_FILE, seen)
 
@@ -309,7 +311,8 @@ def mark_seen(vm, tab):
 
 def phone_part(player, csrf="", tab=None, view=None, days=None, q=None, page=None, base="/", seen=False, have=None):
     """(HTTP 状态码, 字典)：开着的小手机那一段，给页面上的脚本用（board.js）。v 是现在的指纹；跟 have 一样就只回一个 same；
-    不一样的给 html（ui.phone_panel 画好、转义好的，跟整页里那一段是同一个函数）和 new（有没有没看过的）。
+    不一样的给 html（ui.phone_panel 画好、转义好的整台手机、停在信息，跟整页里那一段是同一个函数；页面上的脚本只取
+    时间线那一块，只有信息一个应用的桌整台拿去）和 new（信息里有没有没看过的）。
     只读几个小文件：不撮合、不取行情、不画整页，所以新海报要等别的调用来结算了才有。seen=True 才把这些记成看过。"""
     ln = ui.Links(base)
     if have and not seen and have == handset.stamp():
@@ -320,8 +323,9 @@ def phone_part(player, csrf="", tab=None, view=None, days=None, q=None, page=Non
     if seen:
         handset.opened(player, handset.view(player))
     stamp = handset.stamp()                         # 先记指纹再读：读的时候又写进来的，下一次问就看得到
-    vm = {"player": player, "today": config.today_str(), "phone": handset.view(player),
-          "name": profile.display_name(acct, player), "avatar": profile.avatar(acct, player)}
+    vm = {"player": player, "today": config.today_str(), "phone": handset.view(player), "notice": notice.view(player),
+          "name": profile.display_name(acct, player), "avatar": profile.avatar(acct, player), "cal": gather_cal(player)}
+    mark_cal(vm, False, save=False)                 # 整台手机跟整页里开着信息的那台一个字不差（主屏的红点、日历都在）
     if view == "profile":
         tab = "profile"
     if tab not in dict(TABS) or (tab == "points" and not points.enabled()):
@@ -339,11 +343,13 @@ def page(player=None, csrf="", tab=None, view=None, days=None, q=None, page=None
          base="/", local_only_badge=True, error_detail=True, hall_link=None, hall_post=False, phone=None, seen=True,
          cal=None, day=None):
     """(HTTP 状态码, 整页 HTML)。view="history" 且在交易页签时画历史成交，days/q/page 是它的筛选；
-    view="profile" 画档案页（不看 tab）。phone="1"：小手机开着，叠在这一页上面，打开就算看过
+    view="profile" 画档案页（不看 tab）。phone="1"：小手机开着、进的是信息，叠在这一页上面，打开就算看过纸条
     （view="notes" 是以前「以前的纸条」的老地址，现在等于持仓页上开着手机）。seen=False：手机照样开着，但不算看过
     （这次请求是别的网站发起的，比如人家页面里的一张图：不是家里人在看）。
-    cal="1" / "2026-12"：日历开着（看哪个月），day="2026-12-24" 是点了哪天；跟小手机一样叠在这一页上面，打开就算看过
-    （seen=False 照样开着，不算看过）。小手机也开着的话只开小手机。
+    phone="home"：小手机开着、停在主屏（一格一格的应用），什么都不算看过。
+    phone="notice"：小手机开着、进的是通知；打开就算看过通知（seen=False 照样开着，不算看过）。
+    cal="1" / "2026-12"：小手机开着、进的是日历（看哪个月），day="2026-12-24" 是点了哪天；打开就算看过日历
+    （seen=False 照样开着，不算看过）。phone=1 也在的话进信息。
     csrf / base / local_only_badge 见 ui.render；默认值就是本机看板现在的样子。
     hall_link：页头「账户 ｜ 大厅」开关里「大厅」指到哪。None = 看设置，配了大厅地址就指到那个大厅的正门（hall.front）、没配就
     没有开关；给了地址（站内路径或 https）就用它，不看设置（托管方用，比如同站的 "/hall/"）；"" = 不要开关。
@@ -366,16 +372,20 @@ def page(player=None, csrf="", tab=None, view=None, days=None, q=None, page=None
         player = next(iter(accounts))
     if player not in accounts:
         return 404, plain("这张桌上没有这台机。")
-    is_open = phone == "1" or view == "notes"
-    if is_open:
+    msg = phone == "1" or view == "notes"
+    if msg or phone == "home":
         handset.wait(LINE_WAIT)
     vm = gather(player, accounts, orders)
-    if is_open:
-        vm["phone"]["open"] = True
-        if seen:
-            handset.opened(player, vm["phone"])
-            vm["phone"]["new"] = False
-    elif cal and vm["cal"]:
+    app = ("msg" if msg else "cal" if cal and vm["cal"] else "notice" if phone == "notice"
+           else "home" if phone == "home" else None)
+    vm["phone"]["app"] = app
+    if app == "msg" and seen:
+        handset.opened(player, vm["phone"])
+        vm["phone"]["new"] = False
+    elif app == "notice" and seen:
+        notice.opened(player, vm["notice"])
+        vm["notice"]["new"] = False
+    elif app == "cal":
         cal_pick(vm["cal"], cal, day)
     mark_cal(vm, vm["cal"] is not None and vm["cal"]["open"] and seen)
     door = hall_post and bool(link and hall.key_for(player)[0])

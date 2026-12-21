@@ -17,8 +17,8 @@ CST = config.CST
 
 
 def on_screen(html):
-    """去掉跟着页面一起画好、没点到就不显示的别的页签（<template id="rest">）。"""
-    return re.sub(r'<template id="rest">.*?</template>', "", html, flags=re.S)
+    """去掉跟着页面一起画好、没点到就不显示的别的页签（<template id="rest">）和关着的小手机（<template id="cal">）。"""
+    return re.sub(r'<template id="(rest|cal)">.*?</template>', "", html, flags=re.S)
 
 
 class FakeClock:

@@ -19,7 +19,7 @@ import re
 from datetime import date, datetime, timedelta
 from urllib.parse import quote, urlencode
 
-from . import allowance, config, engine, phone, points, profile, rules, tradecal
+from . import allowance, config, engine, notice, phone, points, profile, rules, tradecal
 
 def e(x):
     return html.escape(str(x), quote=True)
@@ -34,7 +34,7 @@ def _md(d):
 
 
 
-HIST_DAYS = (("7", "近7天"), ("30", "近30天"), ("all", "全部"))
+HIST_DAYS = (("7", "7天"), ("30", "30天"), ("all", "全部"))
 HIST_DEFAULT = "30"
 HIST_Q_MAX = 20
 WEEKDAY = "一二三四五六日"
@@ -286,7 +286,12 @@ footer{max-width:1180px;margin:0 auto;padding:0 24px 32px;font-size:12px;color:#
  main>.hero{margin-bottom:16px}
  .chart{height:80px}
  .big{font-size:38px}
- .search input{width:120px}
+ .filters{flex-wrap:nowrap;gap:8px}
+ .seg{flex:none;gap:3px}
+ .seg a{display:inline-flex;align-items:center;height:32px;padding:0 11px;white-space:nowrap}
+ form.search{flex:1;min-width:0;gap:5px}
+ .search input{flex:1;min-width:0;width:auto;padding:0 10px}
+ .search button{flex:none;height:32px;min-height:32px;padding:0 13px;font-weight:400}
  .compact .hist{font-size:12px}
  .compact .hist th:nth-child(n+2),.compact .hist td:nth-child(n+2){padding-left:7px}
  .compact .hist td:nth-child(3){white-space:normal;word-break:break-all;min-width:3em}
@@ -907,12 +912,11 @@ def flow_all(vm, flows, ln=None):
 # 输入框真字号是 16px（再小 iPhone 一点就把整页放大），整个缩到 13/16 看着就是 13px。
 ICON_CSS = """
 .hero{position:relative}
-.who{max-width:calc(100% - 92px)}
-.ph-i,.ca-i{position:absolute;right:26px;top:29px;width:36px;height:36px;border-radius:11px;background:#F4F3EE;display:flex;align-items:center;justify-content:center}
-.ca-i{right:70px}
-.ph-i svg,.ca-i svg{width:20px;height:20px}
-.ph-i i,.ca-i i{position:absolute;right:6px;top:5px;width:7px;height:7px;border-radius:50%;background:#DA7756;border:1.5px solid #F4F3EE;box-sizing:content-box}
-@media (max-width:640px){.ph-i,.ca-i{top:21px}.ph-i{right:18px}.ca-i{right:62px}}
+.who{max-width:calc(100% - 48px)}
+.ph-i{position:absolute;right:26px;top:29px;width:36px;height:36px;border-radius:11px;background:#F4F3EE;display:flex;align-items:center;justify-content:center}
+.ph-i svg{width:20px;height:20px}
+.ph-i i{position:absolute;right:6px;top:5px;width:7px;height:7px;border-radius:50%;background:#DA7756;border:1.5px solid #F4F3EE;box-sizing:content-box}
+@media (max-width:640px){.ph-i{right:18px;top:21px}}
 @view-transition{navigation:auto}
 ::view-transition-group(root),::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-old(root){display:none}
@@ -926,11 +930,11 @@ ICON_CSS = """
 @keyframes ph-up{from{transform:translateY(calc(100% + 60px))}}
 @keyframes ph-down{to{transform:translateY(calc(100% + 60px))}}
 @keyframes ph-in{from{opacity:0}}
-.ph.ph-go,.ca.ph-go{animation:ph-up .42s cubic-bezier(.22,1,.36,1)}
-.ph.ph-by,.ca.ph-by{animation:ph-down .24s cubic-bezier(.5,0,.8,.4) both}
-.ph-bg.ph-go,.ca-bg.ph-go{animation:ph-in .3s ease-out}
-.ph-bg.ph-by,.ca-bg.ph-by{animation:ph-in .24s ease-in reverse both}
-@media (prefers-reduced-motion:reduce){.ph,.ph-bg,.ca,.ca-bg,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+.ph.ph-go{animation:ph-up .42s cubic-bezier(.22,1,.36,1)}
+.ph.ph-by{animation:ph-down .24s cubic-bezier(.5,0,.8,.4) both}
+.ph-bg.ph-go{animation:ph-in .3s ease-out}
+.ph-bg.ph-by{animation:ph-in .24s ease-in reverse both}
+@media (prefers-reduced-motion:reduce){.ph,.ph-bg,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
 """
 # 海报（做T、清仓）：小手机里的和大厅泳池里晒出来的是同一张，样式就这一份（大厅直接拿去用）
 POSTER_CSS = """.pb{align-self:flex-start;width:222px;background:#FFFFFF;border-radius:4px 14px 14px 14px;padding:10px 13px 11px}
@@ -953,9 +957,23 @@ POSTER_CSS = """.pb{align-self:flex-start;width:222px;background:#FFFFFF;border-
 """
 
 PHONE_CSS = """
-.ph-bg,.ca-bg{position:fixed;inset:0;z-index:8;background:rgba(31,30,29,.28);view-transition-name:phone-bg}
-.ph,.ca{position:fixed;z-index:9;right:calc(24px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));aspect-ratio:9/16;height:min(544px,calc(100vh - 100px));height:min(544px,calc(100dvh - 100px));background:#F4F3EE;border-radius:30px;box-shadow:0 18px 50px rgba(31,30,29,.2),0 2px 8px rgba(31,30,29,.08);view-transition-name:phone;display:flex;flex-direction:column;overflow:hidden}
+.ph-bg{position:fixed;inset:0;z-index:8;background:rgba(31,30,29,.28);view-transition-name:phone-bg}
+.ph{position:fixed;z-index:9;right:calc(24px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));aspect-ratio:9/16;height:min(544px,calc(100vh - 100px));height:min(544px,calc(100dvh - 100px));background:#F4F3EE;border-radius:30px;box-shadow:0 18px 50px rgba(31,30,29,.2),0 2px 8px rgba(31,30,29,.08);view-transition-name:phone;display:flex;flex-direction:column;overflow:hidden}
+.ph-home,.ph-app{flex:1;min-height:0;display:flex;flex-direction:column}
+.ph-home[hidden],.ph-app[hidden]{display:none}
 .ph-t{display:flex;align-items:center;gap:8px;padding:12px 16px 10px;border-bottom:1px solid #E4E1D8}
+.ph-bk{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0 -2px 0 -8px;border-radius:8px}
+.ph-bk::after{content:"";position:absolute;inset:-10px -6px}
+.ph-bk svg{width:17px;height:17px}
+.ph-ap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 4px;padding:22px 10px;align-content:start}
+.ph-a{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;color:#1F1E1D;text-decoration:none}
+.ph-a span{position:relative;display:flex;align-items:center;justify-content:center;width:50px;height:50px;border-radius:14px;background:#FFFFFF;border:1px solid #E4E1D8;box-sizing:border-box}
+.ph-a svg{width:25px;height:25px}
+.ph-a[data-app=msg] span{background:#E2ECF4;border-color:#E2ECF4}
+.ph-a[data-app=cal] span{background:#E4ECE1;border-color:#E4ECE1}
+.ph-a[data-app=notice] span{background:#F5EDD6;border-color:#F5EDD6}
+.ph-a i{position:absolute;right:-4px;top:-4px;width:9px;height:9px;border-radius:50%;background:#DA7756;border:2px solid #F4F3EE;box-sizing:content-box}
+.ph-a b{max-width:100%;font-size:11.5px;font-weight:500;line-height:1.3;color:#4A4945;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph-t .av{width:24px;height:24px;border-radius:7px;font-size:12px}
 .ph-t b{flex:1;min-width:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph-x{position:relative;display:flex}
@@ -969,7 +987,6 @@ PHONE_CSS = """
 .ph-me span{display:block;font-size:26px;line-height:1.1}
 .ph-me p{display:inline-block;margin:0;background:#1F1E1D;color:#FFFFFF;border-radius:14px 4px 14px 14px;padding:7px 11px;font-size:13px;line-height:1.6;text-align:left}
 .ph-me span+p{margin-top:4px}
-.ph-s{align-self:stretch;margin:6px 0;text-align:center;white-space:pre-line;text-wrap:pretty;font-size:11px;line-height:1.8;letter-spacing:.04em;color:#8A8880;overflow-wrap:anywhere}
 """+POSTER_CSS+""".panel{transition:opacity .2s .15s}
 .panel[aria-busy]{opacity:.5}
 .ph-no{margin:0;padding:7px 16px;font-size:12px;line-height:1.5;color:#C0452F}
@@ -983,13 +1000,14 @@ PHONE_CSS = """
 .ph-w input::placeholder{color:#9A988F;opacity:1}
 .ph-in button{flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:0;padding:0;border-radius:50%}
 .ph-in svg{width:14px;height:14px}
-@media (max-width:640px){.ph,.ca{right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}}
+@media (max-width:640px){.ph{right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}}
 """
 
-# 日历：盒子、遮罩、过场、手机上的位置都跟小手机是同一套（上面 .ph,.ca 那几条）；这里只有里面的东西。
+# 日历：小手机里的一个应用（12/17 起），盒子、遮罩、过场都是小手机的；这里只有里面的东西。
 # 七列 minmax(0,1fr) 等宽；每格的数字都在同一个 24px 的圆里，今天那个圆描一圈赭色（全页就这一处）；休市的数字淡灰。
 # 小点两种：实心是日历条目、空心是约单；下面清单每行前面是同样的点，不另写图例。
 CAL_CSS = """
+.ca{flex:1;min-height:0;display:flex;flex-direction:column}
 .ca-mo{flex:1;min-height:0;display:flex;flex-direction:column}
 .ca-mo[hidden],.ca-r[hidden]{display:none}
 .ca-t{display:flex;align-items:center;gap:4px;padding:12px 16px 10px;border-bottom:1px solid #E4E1D8}
@@ -1025,9 +1043,23 @@ div.ca-r,.ca-r summary{display:grid;grid-template-columns:5px 38px minmax(0,1fr)
 .ca-pd .ca-pr{margin-top:2px;font-size:12px;color:#6B6A66}
 """
 
+# 通知：小手机里的一个应用（12/17 起），系统自己说的话（notice.py）。新的在上，一条一行：左边小灰时间，右边那句；
+# 换头像的那条句子前面带一个小头像，新版本那条下面是去哪下的链接。整块白卡片跟日历下面的清单一个做法。
+NOTICE_CSS = """
+.nt-c{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 12px 14px}
+.nt-l{margin:0;padding:3px 14px;list-style:none;background:#FFFFFF;border:1px solid #E4E1D8;border-radius:14px}
+.nt-r{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:baseline;column-gap:10px;padding:9px 0;font-size:13px;line-height:1.55}
+.nt-r+.nt-r{border-top:1px solid #EFEDE6}
+.nt-r time{font-family:"DIN Alternate","DIN Condensed","Bahnschrift","Roboto Condensed",ui-monospace,"SF Mono",Menlo,monospace;font-size:11.5px;font-variant-numeric:tabular-nums;color:#9A988F;white-space:nowrap}
+.nt-tx{white-space:pre-line;overflow-wrap:anywhere}
+.nt-tx .av{width:18px;height:18px;border-radius:5px;font-size:9px;margin-right:6px;vertical-align:-4px}
+.nt-tx a{display:block;font-size:12px;color:#6B6A66;text-decoration:underline;text-underline-offset:2px;white-space:normal}
+.nt-0{margin:0;padding:40px 0;text-align:center;font-size:12.5px;color:#9A988F}
+"""
+
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "board.js"), "rb") as _f:
     SCRIPT = _f.read()
-SCRIPT_V = hashlib.sha256(SCRIPT + (CSS + ICON_CSS + PHONE_CSS + CAL_CSS).encode("utf-8")).hexdigest()[:12]     # 样式变了也算新版
+SCRIPT_V = hashlib.sha256(SCRIPT + (CSS + ICON_CSS + PHONE_CSS + CAL_CSS + NOTICE_CSS).encode("utf-8")).hexdigest()[:12]     # 样式变了也算新版
 
 
 def script_tag(ln, refresh):
@@ -1055,15 +1087,6 @@ CA_PREV = ('<svg viewBox="0 0 24 24" fill="none" stroke="#1F1E1D" stroke-width="
 CA_NEXT = CA_PREV.replace("M15 5l-7 7 7 7", "M9 5l7 7-7 7")
 
 
-def cal_icon(vm, here):
-    """小手机左边的日历，有机新写的、人还没看过的亮一个小点。日历和约单都关着就没有。"""
-    c = vm.get("cal")
-    if not c:
-        return ""
-    return ('<a class="ca-i" href="%s&amp;cal=1" aria-label="日历%s">%s%s</a>\n'
-            % (e(here), "，有新的" if c["new"] else "", CA_ICON, "<i></i>" if c["new"] else ""))
-
-
 def _ca_arrow(here, ym, word, svg):
     if not ym:
         return '<span class="ca-a" aria-hidden="true">%s</span>' % svg
@@ -1084,13 +1107,15 @@ def _ca_row(x, day):
             % (e(x["date"]), hid, dt, e(x["event"]), e(x["short"]), more))
 
 
-def cal_panel(vm, here):
-    """日历：遮罩 + 一个跟小手机一样的盒子。能翻的几个月都画好，只露一个（其余 hidden），脚本翻月不用再取；
-    没有脚本时箭头和日子是链接（cal=2027-01、day=2026-12-24），关上和点遮罩回 here。"""
-    c = vm["cal"]
+def _app_cal(vm, here, x):
+    """日历这个应用：能翻的几个月都画好，只露一个（其余 hidden），脚本翻月不用再取；
+    没有脚本时箭头和日子是链接（cal=2027-01、day=2026-12-24），× 回 here。日历和约单都关着就没有这个应用（None）。"""
+    c = vm.get("cal")
+    if not c:
+        return None
     by = {}
-    for x in c["items"]:
-        by.setdefault(x["date"], []).append(x)
+    for it in c["items"]:
+        by.setdefault(it["date"], []).append(it)
     blocks = []
     for i, (y, m) in enumerate(c["months"]):
         ym = "%04d-%02d" % (y, m)
@@ -1100,8 +1125,8 @@ def cal_panel(vm, here):
             iso, its = d.isoformat(), by.get(d.isoformat(), [])
             cls = "ca-d" + "".join(" " + k for k, on in (("off", iso in c["off"]), ("now", iso == c["today"]),
                                                           ("on", iso == c["day"])) if on)
-            dots = ('<i class="ca-o"></i>' if any(x["k"] == "p" for x in its) else "") + \
-                   ('<i class="ca-e"></i>' if any(x["k"] != "p" for x in its) else "")
+            dots = ('<i class="ca-o"></i>' if any(it["k"] == "p" for it in its) else "") + \
+                   ('<i class="ca-e"></i>' if any(it["k"] != "p" for it in its) else "")
             inner = '<b>%d</b><span class="ca-p">%s</span>' % (d.day, dots)
             if its:
                 cells.append('<a class="%s" href="%s" data-d="%s">%s</a>'
@@ -1109,23 +1134,23 @@ def cal_panel(vm, here):
             else:
                 cells.append('<span class="%s" data-d="%s">%s</span>' % (cls, iso, inner))
             d += timedelta(days=1)
-        rows = [_ca_row(x, c["day"]) for x in c["items"] if x["date"][:7] == ym]
+        rows = [_ca_row(it, c["day"]) for it in c["items"] if it["date"][:7] == ym]
         blocks.append(
-            '<div class="ca-mo" data-m="%s"%s>\n<div class="ca-t"><b class="serif">%d 年 %d 月</b>%s%s'
+            '<div class="ca-mo" data-m="%s"%s>\n<div class="ca-t">%s<b class="serif">%d 年 %d 月</b>%s%s'
             '<a class="ca-x" href="%s" aria-label="关上">%s</a></div>\n<div class="ca-c"><div class="ca-g">'
             '<div class="ca-w">%s</div><div class="ca-ds">%s</div></div>%s</div>\n</div>'
-            % (ym, "" if (y, m) == tuple(c["month"]) else " hidden", y, m,
+            % (ym, "" if (y, m) == tuple(c["month"]) else " hidden", x["back"], y, m,
                _ca_arrow(here, c["months"][i - 1] if i else None, "上个月", CA_PREV),
                _ca_arrow(here, c["months"][i + 1] if i + 1 < len(c["months"]) else None, "下个月", CA_NEXT),
                e(here), PH_CLOSE, "".join("<span>%s</span>" % w for w in WEEKDAY), "".join(cells),
                '<div class="ca-l">%s</div>' % "".join(rows) if rows else ""))
-    return ('<a class="ca-bg" href="%s" aria-label="关上"></a>\n<section class="ca" aria-label="日历">\n%s\n</section>'
-            % (e(here), "\n".join(blocks)))
+    return '<section class="ca" aria-label="日历">\n%s\n</section>' % "\n".join(blocks)
 
 
 def phone_icon(vm, here):
-    """总资产卡右上角的小手机，有没看过的新东西亮一个小点。"""
-    new = vm["phone"]["new"]
+    """总资产卡右上角的小手机，哪个应用有没看过的新东西都亮一个小点（各应用的红点合起来）。
+    没有脚本时点它进信息（phone=1，大厅托管桌只转这个值）；有脚本时有新纸条进信息，没有停在主屏（board.js）。"""
+    new = any(a[5](vm) for a in APPS)
     return ('<a class="ph-i" href="%s&amp;phone=1" aria-label="小手机%s">%s%s</a>\n'
             % (e(here), "，有新的" if new else "", PH_ICON, "<i></i>" if new else ""))
 
@@ -1141,38 +1166,135 @@ def phone_fields(tab, hist=None, flow=False):
     return [("tab", tab)] + ([("view", "flow")] if flow else [])
 
 
-def phone_panel(vm, token, here, ln, fields):
-    """开着的小手机：遮罩 + 一台手机。here 是这一页自己的地址（关上、点遮罩回这里）；fields 是发完要回到哪一页的隐藏字段。
+def _app_msg(vm, here, x):
+    """信息这个应用：机的纸条、家里人点的表情、海报，按时间排；下面是递话的框和表情。x["shell"]：时间线留空
+    （关着时跟着页面画好的那台，纸条等脚本去取，打开才算看过）。
     输入框和黑圆键排在表情前面（样子上用 order 摆回下面）：在框里敲回车等于点表单里第一个按钮，要的是「只发这句话」。"""
+    ln = x["ln"]
     today, rows, last = vm["today"], [], None
-    for x in vm["phone"]["items"]:
-        at = x["time"][:19]
+    for it in ([] if x["shell"] else vm["phone"]["items"]):
+        at = it["time"][:19]
         t = datetime.fromisoformat(at) if len(at) == 19 else None
         if t and (last is None or t.date() != last.date() or (t - last).total_seconds() >= PH_GAP):
             rows.append("<time>%s%s</time>" % ("" if at[:10] == today else _ph_date(at, today) + " ", at[11:16]))
             last = t
-        if x["k"] == "note":
-            rows.append('<div class="ph-m">%s</div>' % e(x["text"]))
-        elif x["k"] == "me":
-            rows.append('<div class="ph-me">%s%s</div>' % ("<span>%s</span>" % e(x["emoji"]) if x["emoji"] else "",
-                                                           "<p>%s</p>" % e(x["text"]) if x["text"] else ""))
-        elif x["k"] == "sys":
-            rows.append('<p class="ph-s">%s</p>' % e(x["text"]))
+        if it["k"] == "note":
+            rows.append('<div class="ph-m">%s</div>' % e(it["text"]))
+        elif it["k"] == "me":
+            rows.append('<div class="ph-me">%s%s</div>' % ("<span>%s</span>" % e(it["emoji"]) if it["emoji"] else "",
+                                                           "<p>%s</p>" % e(it["text"]) if it["text"] else ""))
         else:
-            rows.append(poster(vm, x, ln))
+            rows.append(poster(vm, it, ln))
     hidden = "".join('<input type="hidden" name="%s" value="%s">' % (k, e(v))
-                     for k, v in [("token", token), ("player", vm["player"])] + list(fields))
-    return ('<a class="ph-bg" href="%s" aria-label="关上"></a>\n'
-            '<section class="ph" aria-label="小手机">\n<div class="ph-t">%s<b class="serif">%s</b>'
-            '<a class="ph-x" href="%s" aria-label="关上">%s</a></div>\n'
+                     for k, v in [("token", x["token"]), ("player", vm["player"])] + list(x["fields"]))
+    return ('<div class="ph-t">%s%s<b class="serif">%s</b><a class="ph-x" href="%s" aria-label="关上">%s</a></div>\n'
             '<div class="ph-l"><div class="ph-tl">\n%s\n</div></div>\n'
             '<form method="post" action="%s" class="ph-f">%s\n<div class="ph-in"><span class="ph-w">'
             '<input type="text" name="text" maxlength="%d" placeholder="带一句" aria-label="带一句" autocomplete="off" '
             'enterkeyhint="send"></span><button type="submit" aria-label="发">%s</button></div>\n'
-            '<div class="ph-e">%s</div></form>\n</section>'
-            % (e(here), my_avatar(vm, "s", ln), e(vm["name"]), e(here), PH_CLOSE, "\n".join(rows),
+            '<div class="ph-e">%s</div></form>'
+            % (x["back"], my_avatar(vm, "s", ln), e(vm["name"]), e(here), PH_CLOSE, "\n".join(rows),
                e(ln.action("phone")), hidden, phone.TEXT_MAX, PH_SEND,
-               "".join('<button type="submit" name="emoji" value="%s">%s</button>' % (x, x) for x in phone.EMOJI)))
+               "".join('<button type="submit" name="emoji" value="%s">%s</button>' % (k, k) for k in phone.EMOJI)))
+
+
+NT_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="#1F1E1D" stroke-width="1.7" stroke-linecap="round" '
+           'stroke-linejoin="round" aria-hidden="true"><path d="M5.5 17.5h13l-1.6-2.3V11a4.9 4.9 0 0 0-9.8 0v4.2z"></path>'
+           '<path d="M10.1 20.2a2 2 0 0 0 3.8 0M12 4.3v1.8"></path></svg>')
+_FACE_COLORS = None
+
+
+def _nt_face(vm, av, ln):
+    """换头像那条前面的小头像：notice 记下的那一刻的样子，读的时候再校验一遍（颜色只认调色板里的）。
+    图片：还是现在这张的照图画，换掉了的画名字的第一个字；校验不过的不画。"""
+    global _FACE_COLORS
+    if _FACE_COLORS is None:
+        _FACE_COLORS = {c for pair in profile.BG.values() for c in pair}
+    try:
+        av = tuple(av)
+        if av[0] == "pixel" and len(av) == 2 and profile.cells_ok(av[1]):
+            return avatar(av, "s", vm["name"])
+        if av[0] == "image" and len(av) == 5:
+            if vm["avatar"][0] == "image" and vm["avatar"][1] == av[1]:
+                return my_avatar(vm, "s", ln)
+            av = ("char", av[4], av[2], av[3])
+        if av[0] in ("emoji", "char") and len(av) == 4 and av[2] in _FACE_COLORS and av[3] in _FACE_COLORS \
+                and isinstance(av[1], str) and (profile.emoji_ok(av[1]) if av[0] == "emoji" else len(av[1]) == 1):
+            return avatar(av, "s", vm["name"])
+    except (TypeError, IndexError, ValueError):
+        pass
+    return ""
+
+
+def _nt_time(at, today):
+    return at[11:16] if at[:10] == today else at[5:10]
+
+
+def _app_notice(vm, here, x):
+    """通知这个应用：系统自己说的话（notice.view），新的在上，一条一行。空着写一句「还没有通知」。"""
+    ln, today, rows = x["ln"], vm["today"], []
+    for it in vm["notice"]["items"]:
+        face = _nt_face(vm, it["av"], ln) if it.get("kind") == "avatar" and it.get("av") else ""
+        link = ('<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>'
+                % (e(it["url"]), e(it["url"].split("://", 1)[1])) if it.get("kind") == "version" and it.get("url")
+                and notice.URL_RE.match(it["url"]) else "")
+        rows.append('<li class="nt-r"><time>%s</time><span class="nt-tx">%s%s%s</span></li>'
+                    % (e(_nt_time(it.get("time") or "", today)), face, e(it.get("text") or ""), link))
+    body = '<ul class="nt-l">\n%s\n</ul>' % "\n".join(rows) if rows else '<p class="nt-0">还没有通知</p>'
+    return ('<div class="ph-t">%s<b class="serif">通知</b><a class="ph-x" href="%s" aria-label="关上">%s</a></div>\n'
+            '<div class="nt-c">%s</div>' % (x["back"], e(here), PH_CLOSE, body))
+
+
+AP_MSG = ('<svg viewBox="0 0 24 24" fill="none" stroke="#1F1E1D" stroke-width="1.7" stroke-linecap="round" '
+          'stroke-linejoin="round" aria-hidden="true"><path d="M6 4.5h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6.5L7 21v-3.5H6'
+          'a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3z"></path></svg>')
+
+# 小手机里的应用，主屏上按这个顺序一格一格排。一行一个：
+#   (键, 名字, 主屏上的图标, 没有脚本时点进去的参数, 里面画什么, 红点)
+#   里面画什么：(vm, here, x) → 那个应用整块的 HTML，x 里有 back（左上角「‹」回主屏）、token、ln、fields、shell；
+#              这台机用不上它（比如日历和约单都关着）回 None，主屏上就没有这一格。
+#   红点：(vm) → 有没有没看过的。打开那个应用才灭（没有脚本是打开那一页时服务端记的；脚本在后台取一次那个参数的页）。
+# 加一个应用只加一行（再给它一个画里面的函数）；信息是活的那一个（脚本轮询 phone.json 换时间线），别的跟着页面画好。
+APPS = [
+    ("msg", "信息", AP_MSG, "phone=1", _app_msg, lambda vm: bool(vm["phone"]["new"])),
+    ("cal", "日历", CA_ICON, "cal=1", _app_cal, lambda vm: bool(vm.get("cal") and vm["cal"]["new"])),
+    ("notice", "通知", NT_ICON, "phone=notice", _app_notice, lambda vm: bool(vm.get("notice") and vm["notice"]["new"])),
+]
+
+
+def phone_panel(vm, token, here, ln, fields, app="msg", shell=False):
+    """小手机：遮罩 + 一台手机。here 是这一页自己的地址（关上、点遮罩回这里）；fields 是发完要回到哪一页的隐藏字段。
+    app：露哪一块——"home" 主屏（一格一格的应用），或者 APPS 里的一个键；别的都藏着（hidden），脚本换的时候不用再取。
+    只有一个应用（日历和约单都关着）就没有主屏、没有「‹」，跟以前一样只有信息。
+    shell=True：关着时跟着页面画好的那台（停在主屏，信息的时间线留空）；只有一个应用时不用画，回 ""（脚本从 phone.json 取）。"""
+    x = {"token": token, "ln": ln, "fields": fields, "shell": shell,
+         "back": '<a class="ph-bk" href="%s" aria-label="回主屏">%s</a>' % (e(here + "&phone=home"), CA_PREV)}
+    apps = [(a, a[4](vm, here, x)) for a in APPS]
+    apps = [(a, inner) for a, inner in apps if inner is not None]
+    if len(apps) < 2:
+        if shell:
+            return ""
+        x["back"] = ""
+        apps = [(a, a[4](vm, here, x)) for a, _inner in apps]
+        app = apps[0][0][0]
+    elif app not in [a[0] for a, _inner in apps]:
+        app = "home"
+    parts = []
+    if len(apps) > 1:
+        tiles = []
+        for a, _inner in apps:
+            new = a[5](vm)
+            tiles.append('<a class="ph-a" href="%s" data-app="%s" aria-label="%s%s"><span>%s%s</span><b>%s</b></a>'
+                         % (e("%s&%s" % (here, a[3])), a[0], a[1], "，有新的" if new else "", a[2],
+                            "<i></i>" if new else "", a[1]))
+        parts.append('<div class="ph-home"%s>\n<div class="ph-t">%s<b class="serif">%s</b>'
+                     '<a class="ph-x" href="%s" aria-label="关上">%s</a></div>\n<div class="ph-ap">%s</div>\n</div>'
+                     % ("" if app == "home" else " hidden", my_avatar(vm, "s", ln), e(vm["name"]), e(here), PH_CLOSE,
+                        "".join(tiles)))
+    for a, inner in apps:
+        parts.append('<div class="ph-app" data-app="%s"%s>\n%s\n</div>' % (a[0], "" if app == a[0] else " hidden", inner))
+    return ('<a class="ph-bg" href="%s" aria-label="关上"></a>\n<section class="ph" aria-label="小手机">\n%s\n</section>'
+            % (e(here), "\n".join(parts)))
 
 
 def poster(vm, p, ln=None, face=None):
@@ -1331,7 +1453,7 @@ def render(vm, csrf="", tab=None, dots=(), hist=None, flow=None, base="/", local
     """把 pages.gather() 的结果拼成整页 HTML。tab = 哪一页签；
     hist = gather_history() 的结果（交易页签里的历史成交），给了就画历史页；
     flow = 最近 30 条积分流水（积分页签里点进去的明细），给了就画明细页；
-    档案是第五个页签（tab=profile）；vm["phone"]["open"] 是真的：小手机开着，叠在这一页上面。
+    档案是第五个页签（tab=profile）；vm["phone"]["app"] 不空：小手机开着（停在主屏或者哪个应用），叠在这一页上面。
     csrf = 表单里隐藏令牌的值；base = 站内链接和表单 action 的前缀；local_only_badge = 顶栏要不要
     「只在这台电脑上能打开」；hall_link = 大厅的地址，给了页头右上角就有「账户 ｜ 大厅」开关（账户那格指回这台机）；
     hall_post = 「大厅」那格提交到 <base>to_hall（带 csrf），由看板的服务端带着条子送过去，不直接链到大厅。
@@ -1353,26 +1475,26 @@ def render(vm, csrf="", tab=None, dots=(), hist=None, flow=None, base="/", local
     inner = (history(vm, hist, ln) if tab == "orders" and hist is not None
              else flow_all(vm, flow, ln) if tab == "points" and flow is not None else None)        # 页签里再点进去的那一层
     here = ln.here(vm["player"], tab, hist, flow is not None)
-    top = [hero(vm, ln, cal_icon(vm, here) + phone_icon(vm, here))]        # 总览置顶，下面是页签；右上角日历、小手机
+    top = [hero(vm, ln, phone_icon(vm, here))]        # 总览置顶，下面是页签；右上角小手机（信息、日历都在里面）
     tabs = tab_bar(vm, tab, dots, ln)
     body.append('<main>\n%s\n<div class="tabs" role="tablist">%s</div>\n%s\n</main>'
                 % ("\n".join(top), tabs, panel(inner) if inner else tab_panel(vm, tab, token, ln)))
     body.append("<footer>%s</footer>" % FOOT)
     body.append(rest(vm, None if inner else tab, token, ln))
-    is_open = vm["phone"].get("open")
-    cal = vm.get("cal")
-    if cal and cal.get("open") and not is_open:
-        body.append(cal_panel(vm, here))
-    elif cal:                                       # 关着：跟着页面画好，脚本点图标就弹出来；没有脚本时等于没有
-        body.append('<template id="cal">\n%s\n</template>' % cal_panel(vm, here))
-    if is_open:
-        body.append(phone_panel(vm, token, here, ln, phone_fields(tab, hist, tab == "points" and flow is not None)))
-    is_open = is_open or bool(cal and cal.get("open"))
-    # 盘中自己刷新（停在同一页签）。没有脚本时小手机、日历开着就不刷，不然正在打的字会被冲掉、日历会被关上；脚本只换变了的几块，开着也照刷
+    app = vm["phone"].get("app")                    # 小手机开着停在哪儿：home 主屏、msg 信息、cal 日历；None 关着
+    fields = phone_fields(tab, hist, tab == "points" and flow is not None)
+    if app:
+        body.append(phone_panel(vm, token, here, ln, fields, app))
+    else:                                           # 关着：主屏和日历跟着页面画好，脚本点图标就弹出来；没有脚本时等于没有
+        shell = phone_panel(vm, token, here, ln, fields, "home", shell=True)
+        if shell:                                   # id 还叫 cal：日历单独弹出那时候起的名，大厅那头认它（关着的那份不算开着）
+            body.append('<template id="cal">\n%s\n</template>' % shell)
+    is_open = bool(app)
+    # 盘中自己刷新（停在同一页签）。没有脚本时小手机开着就不刷，不然正在打的字会被冲掉、日历会被关上；脚本只换变了的几块，开着也照刷
     live = vm["session"] in ("am", "pm")
     refresh = here if live and not is_open else None
     return doc("%s 的牌桌" % vm["player"], "\n".join(body), refresh,
-               css + ICON_CSS + PHONE_CSS + CAL_CSS, cover=is_open, script=script_tag(ln, REFRESH_SECONDS if live else 0))
+               css + ICON_CSS + PHONE_CSS + CAL_CSS + NOTICE_CSS, cover=is_open, script=script_tag(ln, REFRESH_SECONDS if live else 0))
 
 
 def plain(title, text, local_only_badge=True, base="/", hall_link=""):

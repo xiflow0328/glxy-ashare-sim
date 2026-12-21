@@ -1,8 +1,9 @@
-// 看板的脚本：小手机开、关、发都不重新加载；日历开、关、翻月、点日子也不重新加载；机的新纸条、新海报自己冒出来；换页签、面板里的链接、盘中每分钟自刷只换变了的
-// 那几块。
-// 没有它（没加载、被禁、出错）页面照旧：图标、×、遮罩是链接，表情和发是表单，自刷是 <noscript> 里那一行 meta。
-// 手机里的东西由服务端画好（phone.json 给的那一段，跟整页里是同一个函数、同一套转义），这里用 DOMParser 拆开，只取手机
-// 那两个节点；换页签和自刷取的是整页，也只取那几块。DOMParser 拆出来的脚本不会执行，页面的 CSP 也不许内联的脚本和事件属性。
+// 看板的脚本：小手机开、关、换应用（主屏、信息、日历、通知）、发都不重新加载，日历翻月、点日子也不；机的新纸条、新海报自己冒出来；
+// 换页签、面板里的链接、盘中每分钟自刷只换变了的那几块。
+// 没有它（没加载、被禁、出错）页面照旧：图标、主屏上的应用、‹、×、遮罩是链接，表情和发是表单，自刷是 <noscript> 里那一行 meta。
+// 小手机关着时跟着页面画好放在 <template id="cal"> 里（主屏、日历都在，信息的时间线留空）；时间线由服务端画好（phone.json 给的
+// 那一段，跟整页里是同一个函数、同一套转义），这里用 DOMParser 拆开，只取时间线那个节点；只有信息一个应用（没有那个 template）时
+// 整台手机从 phone.json 取。换页签和自刷取的是整页，也只取那几块。DOMParser 拆出来的脚本不会执行，页面的 CSP 也不许内联的脚本和事件属性。
 // 家里人刚发的、服务端说的原因，只用 textContent 放。
 (function () {
   "use strict";
@@ -22,36 +23,85 @@
     if (text) { x.textContent = text; }
     return x;
   }
-  function bare(h) { return h.replace(/[?&](phone=1|cal=[^&]*(&day=[^&]*)?)$/, ""); }
+  function bare(h) { return h.replace(/[?&](phone=(1|home|notice)|cal=[^&]*(&day=[^&]*)?)$/, ""); }
 
-  var here = bare($("a.ph-i").getAttribute("href"));     // 现在这一页的地址，不带 phone=1、cal=…
-  function addr(open) { return here + (open ? "&phone=1" : cup ? "&cal=1" : ""); }
-  function asked() { return /[?&]phone=1(&|$)/.test(location.search); }
-  function calAsked() { return /[?&]cal=/.test(location.search); }
+  var here = bare($("a.ph-i").getAttribute("href"));     // 现在这一页的地址，不带 phone=…、cal=…
+  function asked() {                                     // 地址里说手机开着停在哪儿：home / msg / cal / notice；没开是 ""
+    var q = location.search;
+    return /[?&]phone=1(&|$)/.test(q) ? "msg" : /[?&]cal=/.test(q) ? "cal" : /[?&]phone=home(&|$)/.test(q) ? "home"
+         : /[?&]phone=notice(&|$)/.test(q) ? "notice" : "";
+  }
 
-  // ── 手机：bg 遮罩、box 手机，关着的时候摘下来留着（没发出去的字还在框里）──
+  // ── 手机：bg 遮罩、box 手机，关着的时候摘下来留着（没发出去的字还在框里）。app 是停在哪儿：home 主屏，或者一个应用的键 ──
 
-  var bg = $("a.ph-bg"), box = $("section.ph"), up = !!box, off = null;
-  var cbg = $("a.ca-bg"), cbox = $("section.ca"), cup = !!cbox, cagain = false;      // 日历：遮罩、盒子、开着没有
-  var going = false, again = false;                      // 正在退回上一条历史；退的时候又点了图标
+  var bg = $("a.ph-bg"), box = $("section.ph"), up = !!box, off = null, app = "msg";
+  var going = false, again = "";                         // 正在退回上一条历史；退的时候又点了图标（要去哪儿）
   var view = $('meta[name="viewport"]');
+
+  function fromTemplate(doc) {                           // 关着的那台（主屏、日历都在里面，信息的时间线留空）
+    var t = doc.querySelector("template#cal");
+    return t && t.content.querySelector("section.ph") ? t.content : null;
+  }
+  if (!box && fromTemplate(document)) {
+    bg = document.adoptNode(fromTemplate(document).querySelector("a.ph-bg"));
+    box = document.adoptNode(fromTemplate(document).querySelector("section.ph"));
+  }
+  function home() { return box && box.querySelector(".ph-home"); }
+  function pane(k) { return k === "home" ? home() : box.querySelector('.ph-app[data-app="' + k + '"]'); }
+  function tile(k) { return home() && home().querySelector('a.ph-a[data-app="' + k + '"]'); }
+  if (up) { app = home() && !home().hidden ? "home" : box.querySelector(".ph-app:not([hidden])").getAttribute("data-app"); }
+
+  function addr(k) {                                     // 这个样子的地址：k 空的是关着
+    var t = k && k !== "home" && k !== "msg" && tile(k);
+    return k === "msg" ? here + "&phone=1" : k === "home" ? here + "&phone=home" : t ? here + "&" + t.getAttribute("href").split("&").pop()
+         : here;
+  }
 
   function cover(on) {                                   // 铺到屏幕边，安全区才报得出来：只在手机开着时
     var s = view.getAttribute("content").replace(/, viewport-fit=cover$/, "");
     view.setAttribute("content", on ? s + ", viewport-fit=cover" : s);
   }
 
-  function show() {
+  // 进一个应用时要做的事（没有的就什么都不做）。日历：回到这个月、哪天都没点
+  var ENTER = {
+    cal: function (p) {
+      var now = p.querySelector(".ca-d.now");
+      if (now) { cmonth(now.closest(".ca-mo").getAttribute("data-m")); }
+    }
+  };
+
+  function screen(k) {                                   // 整台手机换成主屏或者某个应用
+    var t, i;
+    if (!pane(k)) { k = home() ? "home" : "msg"; }
+    box.querySelectorAll(".ph-home, .ph-app").forEach(function (x) { x.hidden = x !== pane(k); });
+    app = k;
+    if (k === "msg") {
+      tried = "";
+      box.querySelector(".ph-l").scrollTop = 0;          // 时间线是倒着排的，0 就是最底
+      later(0);                                          // 有没看过的：马上去说「看到了」
+    } else if (k !== "home") {
+      if (ENTER[k]) { ENTER[k](pane(k)); }
+      t = tile(k);
+      i = t && t.querySelector("i");
+      if (i) {                                           // 打开了：小点灭，在后台取一次这个应用的那一页，服务端就记成看过
+        i.remove();
+        t.setAttribute("aria-label", t.querySelector("b").textContent);
+        fetch(t.getAttribute("href"), { credentials: "same-origin", cache: "no-store" }).catch(function () {});
+      }
+    }
+    if (box.contains(document.activeElement)) { document.activeElement.blur(); }
+    dot();
+  }
+
+  function show(k) {
     up = true;
-    tried = "";
     clearTimeout(off);
     bg.className = "ph-bg ph-go";
     box.className = "ph ph-go";
     cover(true);
     document.body.appendChild(bg);
     document.body.appendChild(box);
-    box.querySelector(".ph-l").scrollTop = 0;            // 时间线是倒着排的，0 就是最底
-    dot();
+    screen(k);
     later(0);
   }
 
@@ -66,10 +116,15 @@
     later(SHUT);
   }
 
-  function open() {
-    if (going) { again = true; return; }
-    history.pushState({ ph: DOC }, "", addr(true));
-    show();
+  function open(k) {
+    if (going) { again = k; return; }
+    history.pushState({ ph: DOC }, "", addr(k));
+    show(k);
+  }
+
+  function to(k) {                                       // 开着的时候换：不多压一条历史，后退还是关上
+    history.replaceState(history.state, "", addr(k));
+    screen(k);
   }
 
   function close() {
@@ -79,86 +134,25 @@
       going = true;
       history.back();
     } else {
-      history.replaceState(null, "", addr(false));
+      history.replaceState(null, "", addr(""));
     }
   }
 
   window.addEventListener("popstate", function () {
-    var url = bare(location.pathname + location.search);
+    var url = bare(location.pathname + location.search), k = asked();
     going = false;
     if (url !== here) { go(url, false); }
-    if (asked() && !up) {
-      if (box) { show(); } else { location.reload(); }
-    } else if (!asked() && up) {
+    if (k && !up) {
+      if (box) { show(k); } else { location.reload(); }
+    } else if (!k && up) {
       hide();
+    } else if (k && up && k !== app) {
+      screen(k);
     }
-    if (calAsked() && !cup) {
-      if (cbox) { cshow(); } else { location.reload(); }
-    } else if (!calAsked() && cup) {
-      chide();
-    }
-    if (again) { again = false; open(); }
-    if (cagain) { cagain = false; copen(); }
+    if (again) { k = again; again = ""; open(k); }
   });
 
-  // ── 日历：关着的时候跟着页面画好、放在 <template id="cal"> 里（每次换上新的那一页也换一份）；盒子和过场跟小手机一样。
-  //    能翻的几个月都在里面，翻月、点日子只是露哪个、收哪几行；打开时在后台取一次带 cal=1 的这一页，服务端就记成看过 ──
-
-  function calFrom(doc) {
-    var t = doc.querySelector("template#cal"), b, x;
-    if (!t) { return; }
-    b = t.content.querySelector("a.ca-bg");
-    x = t.content.querySelector("section.ca");
-    if (b && x) { cbg = document.adoptNode(b); cbox = document.adoptNode(x); }
-  }
-  if (!cbox) { calFrom(document); }
-
-  function cdot() {                                       // 打开了：小点灭，告诉服务端看过了
-    var a = $("a.ca-i"), i = a && a.querySelector("i");
-    if (!i) { return; }
-    i.remove();
-    a.setAttribute("aria-label", "日历");
-    fetch(here + "&cal=1", { credentials: "same-origin", cache: "no-store" }).catch(function () {});
-  }
-
-  function cshow() {
-    cup = true;
-    cbg.className = "ca-bg ph-go";
-    cbox.className = "ca ph-go";
-    cover(true);
-    document.body.appendChild(cbg);
-    document.body.appendChild(cbox);
-    cdot();
-  }
-
-  function chide() {
-    var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches, b = cbg, x = cbox;
-    cup = false;
-    if (x.contains(document.activeElement)) { document.activeElement.blur(); }
-    b.className = "ca-bg ph-by";
-    x.className = "ca ph-by";
-    setTimeout(function () { b.remove(); x.remove(); if (!up && !cup) { cover(false); } }, still ? 0 : DOWN);
-  }
-
-  function copen() {
-    var now = cbox.querySelector(".ca-d.now");
-    if (going) { cagain = true; return; }
-    if (up || cup) { return; }
-    if (now) { cmonth(now.closest(".ca-mo").getAttribute("data-m")); }      // 再打开回到这个月
-    history.pushState({ ca: DOC }, "", here + "&cal=1");
-    cshow();
-  }
-
-  function cclose() {
-    if (!cup) { return; }
-    chide();
-    if (history.state && history.state.ca === DOC) {
-      going = true;
-      history.back();
-    } else {
-      history.replaceState(null, "", addr(false));
-    }
-  }
+  // ── 日历：能翻的几个月都在里面，翻月、点日子只是露哪个、收哪几行 ──
 
   function cpick(mo, d) {                                // 这个月里只列 d 那天的；d 是空的就整个月
     mo.querySelectorAll(".ca-d.on").forEach(function (x) { x.classList.remove("on"); });
@@ -167,7 +161,7 @@
   }
 
   function cmonth(m) {
-    cbox.querySelectorAll(".ca-mo").forEach(function (x) {
+    box.querySelectorAll(".ca-mo").forEach(function (x) {
       x.hidden = x.getAttribute("data-m") !== m;
       cpick(x, "");
     });
@@ -175,12 +169,17 @@
 
   // ── 取：phone.json 只读；手机开着、有没看过的，改成发一个空的 POST，回来的这些就算看过 ──
 
-  var v = "", news = !!$("a.ph-i i"), tried = "";        // 手里这份的指纹；有没有没看过的；哪一份已经说过「看到了」
+  var v = "", tried = "";                                // 手里这份的指纹；哪一份已经说过「看到了」
+  var news = !!(home() ? tile("msg").querySelector("i") : $("a.ph-i i"));      // 信息里有没有没看过的
   var timer = null, busy = false, dead = false, slow = 0, turn = 0, wanted = false;
-  var odd = up && news;                                  // 开着手机进来、小点却还亮着：是别的网站带过来的，服务端没算看过，这里也不替他算
+  var odd = up && app === "msg" && news;                 // 开着信息进来、小点却还亮着：是别的网站带过来的，服务端没算看过，这里也不替他算
 
-  function dot() {
-    var a = $("a.ph-i"), i = a.querySelector("i"), on = news && !up;
+  function dot() {                                       // 信息那一格跟着 news；页头的小手机是各格合起来，开着时不亮
+    var a = $("a.ph-i"), i = a.querySelector("i"), t = tile("msg"), ti = t && t.querySelector("i"), on;
+    if (t && news && !ti) { t.querySelector("span").appendChild(el("i")); }
+    if (t && !news && ti) { ti.remove(); }
+    if (t) { t.setAttribute("aria-label", "信息" + (news ? "，有新的" : "")); }
+    on = !up && (news || !!(home() && home().querySelector(".ph-a i")));
     if (on && !i) { a.appendChild(el("i")); }
     if (!on && i) { i.remove(); }
     a.setAttribute("aria-label", "小手机" + (on ? "，有新的" : ""));
@@ -238,7 +237,7 @@
   }
 
   function poll() {
-    var at = turn, mark = up && news && v !== tried;
+    var at = turn, mark = up && app === "msg" && news && v !== tried;
     if (busy || dead || document.hidden || waiting.length) { return; }     // 各自完了会再叫
     busy = true;
     (mark ? post("", "") : get()).then(function (d) {
@@ -248,11 +247,11 @@
         take(d);
         if (mark || odd) { tried = v; odd = false; }
       }
-      if (wanted) { wanted = false; open(); return; }
-      later(up && news && v !== tried ? 0 : up ? OPEN : SHUT);
+      if (wanted) { wanted = false; open("msg"); return; }
+      later(up && app === "msg" && news && v !== tried ? 0 : up ? OPEN : SHUT);
     }, function (err) {
       busy = false;
-      if (wanted) { location.href = addr(true); return; }
+      if (wanted) { location.href = addr("msg"); return; }
       if (err.status === 401 || err.status === 403 || err.status === 404) {
         dead = true;                                     // 会话过期、换了链接、看板重启过：不再问，图标变回普通链接
         if (up) { say("页面过期了，刷新一下再看。"); }
@@ -268,12 +267,12 @@
   var waiting = [], last = null;
 
   function say(text) {
-    var p = box.querySelector(".ph-no");
+    var p = box.querySelector(".ph-no"), f = box.querySelector("form");
     if (p) { p.remove(); }
     if (text) {
       p = el("p", "ph-no", text);
       p.setAttribute("role", "alert");
-      box.insertBefore(p, box.querySelector("form"));
+      f.parentNode.insertBefore(p, f);
     }
   }
 
@@ -337,7 +336,7 @@
   }
 
   function put(url) {                                    // 手里有这个页签的面板：马上换上
-    var y = window.pageYOffset, nw = plain[url] && plain[url].cloneNode(true), icon = $("a.ph-i"), ci = $("a.ca-i");
+    var y = window.pageYOffset, nw = plain[url] && plain[url].cloneNode(true), icon = $("a.ph-i");
     function esc(s) { return s.replace(/&/g, "&amp;"); }
     if (!nw) { return false; }
     served[PANEL] = nw.outerHTML;
@@ -349,11 +348,7 @@
     });
     served[BAR] = $(BAR).outerHTML;
     served[HERO] = served[HERO].replace(esc(icon.getAttribute("href")), esc(url + "&phone=1"));
-    icon.setAttribute("href", url + "&phone=1");         // 总资产那张卡只改这两处（小手机、日历的地址），别的不动
-    if (ci) {
-      served[HERO] = served[HERO].replace(esc(ci.getAttribute("href")), esc(url + "&cal=1"));
-      ci.setAttribute("href", url + "&cal=1");
-    }
+    icon.setAttribute("href", url + "&phone=1");         // 总资产那张卡只改这一处（小手机的地址），别的不动
     hold(y);
     return true;
   }
@@ -380,9 +375,24 @@
       old.replaceWith(document.adoptNode(nw));
     });
     hold(y);
-    news = !!$("a.ph-i i");
+    fresh(doc);
     dot();
-    if (!cup) { calFrom(doc); }                         // 日历换成这一页带来的那份（机刚记的也在里面）
+  }
+
+  function fresh(doc) {                                  // 主屏和信息以外的应用换成这一页带来的那份（机刚记的、红点都在里面）；
+    var t = fromTemplate(doc), nb = t && t.querySelector("section.ph"), h = home();      // 正看着的那一块不动
+    if (!nb || !h || !nb.querySelector(".ph-home")) { return; }
+    if (!(up && app === "home")) {
+      h.replaceWith(document.adoptNode(nb.querySelector(".ph-home")));
+      if (up) { home().hidden = true; } else { news = !!tile("msg").querySelector("i"); }    // 关着：这一页说的就是现在的
+    }
+    nb.querySelectorAll('.ph-app:not([data-app="msg"])').forEach(function (x) {
+      var k = x.getAttribute("data-app"), old = pane(k);
+      if (old && !(up && app === k)) {
+        x.hidden = old.hidden;
+        old.replaceWith(document.adoptNode(x));
+      }
+    });
   }
 
   function fetchPage(shown) {                            // shown：屏幕上已经是这一页了，取不到就算了；不是的就老老实实打开它
@@ -394,11 +404,11 @@
       var doc = parse(text), js = doc.querySelector("script[data-refresh]");
       if (mine !== trip) { return; }
       if (!js) { throw {}; }
-      if (js.getAttribute("src") !== me.getAttribute("src") && !up && !cup) { throw { gone: true }; }  // 看板升过级了
+      if (js.getAttribute("src") !== me.getAttribute("src") && !up) { throw { gone: true }; }  // 看板升过级了
       every = +js.getAttribute("data-refresh");
       swap(doc, !shown);
     }).catch(function (err) {
-      if (mine !== trip || up || cup) { return; }
+      if (mine !== trip || up) { return; }
       if (!shown) { location.replace(here); } else if (err.gone) { location.reload(); }               // 让服务端的那一页自己说
     }).then(function () {
       if (mine !== trip) { return; }
@@ -421,29 +431,29 @@
   // ── 接上页面 ──
 
   document.addEventListener("click", function (ev) {
-    var t = ev.target && ev.target.closest ? ev.target : null, b;
+    var t = ev.target && ev.target.closest ? ev.target : null, b, k;
     if (!t || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) { return; }
-    if (t.closest("a.ca-i")) {
-      if (!cbox) { return; }                             // 手里没有日历：走链接
+    if (t.closest("a.ph-i")) {
+      k = news || !home() ? "msg" : "home";              // 有新纸条直接进信息（最常用的），没有停在主屏
+      if (dead || wanted || !box || k === "msg" && !v && !busy) { return; }      // 手里还没有：走链接
       ev.preventDefault();
-      copen();
-    } else if (t.closest("a.ca-bg, a.ca-x")) {
+      if (k === "msg" && !v) { wanted = true; } else { open(k); }
+    } else if (t.closest("a.ph-bg, a.ph-x, section.ph a.ca-x")) {
       ev.preventDefault();
-      cclose();
-    } else if (t.closest("section.ca a.ca-a")) {
+      close();
+    } else if (t.closest("section.ph a.ph-a")) {
+      ev.preventDefault();
+      to(t.closest("a.ph-a").getAttribute("data-app"));
+    } else if (t.closest("section.ph a.ph-bk")) {
+      ev.preventDefault();
+      to("home");
+    } else if (t.closest("section.ph a.ca-a")) {
       ev.preventDefault();
       cmonth(t.closest("a.ca-a").getAttribute("data-m"));
-    } else if (t.closest("section.ca a.ca-d")) {
+    } else if (t.closest("section.ph a.ca-d")) {
       ev.preventDefault();
       b = t.closest("a.ca-d");
       cpick(b.closest(".ca-mo"), b.classList.contains("on") ? "" : b.getAttribute("data-d"));
-    } else if (t.closest("a.ph-i")) {
-      if (dead || wanted || !box && !busy) { return; }   // 手里还没有手机：走链接
-      ev.preventDefault();
-      if (box) { open(); } else { wanted = true; }
-    } else if (t.closest("a.ph-bg, a.ph-x")) {
-      ev.preventDefault();
-      close();
     } else {
       b = t.closest(".ph-e button");
       if (b) { ev.preventDefault(); send(b.value); return; }
@@ -466,7 +476,6 @@
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && up && !ev.isComposing) { ev.preventDefault(); close(); }
-    if (ev.key === "Escape" && cup && !ev.isComposing) { ev.preventDefault(); cclose(); }
   });
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) { return; }
@@ -474,7 +483,7 @@
     if (missed) { renew(); }
   });
 
-  history.replaceState(history.state, "", addr(up));     // 写全了（/ 是默认那台机的持仓页，老地址 ?view=notes 也开着手机），后退时才比得出来
+  history.replaceState(history.state, "", addr(up ? app : ""));     // 写全了（/ 是默认那台机的持仓页，老地址 ?view=notes 也开着手机），后退时才比得出来
   later(0);
   beat();
 }());

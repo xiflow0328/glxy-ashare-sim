@@ -286,6 +286,22 @@ class TestLink(ShareCase):
         self.assertNothing(body.replace('<form method="post"', ""), "confirm")
         self.assertEqual(self.on_disk(), before)
 
+    def test_get_link_with_live_session_goes_straight_in(self):
+        """已经点过「进入看板」的浏览器再点同一条链接：直接回看板，不再出确认页，也不发新 cookie、不动账本。
+        （项目主人 12/18：已经登着的，每回都要多点一下）"""
+        cookie, _h = self.enter()
+        before = self.on_disk()
+        st, head, body = self.req("GET", "/f/" + self.tok, cookie=cookie)
+        self.assertEqual(st, 303, body)
+        self.assertRegex(head, r"(?m)^Location: /\r?$")
+        self.assertNotIn("Set-Cookie", head)
+        self.assertEqual(self.on_disk(), before)
+        st, _h, body = self.req("GET", "/f/" + self.tok, cookie="glxy-board=notarealsession")
+        self.assertEqual(st, 200)                              # 假 cookie：照旧给确认页
+        self.assertIn("<button", body)
+        st, _h, _b = self.req("GET", "/f/" + "x" * len(self.tok), cookie=cookie)
+        self.assertEqual(st, 403)                              # 链接不对：登着也不放
+
     def test_post_sets_cookie_and_board_opens(self):
         cookie, head = self.enter()
         self.assertIn("Location: /\r\n", head)

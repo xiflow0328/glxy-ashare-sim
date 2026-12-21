@@ -95,7 +95,7 @@ class TestScript(Live):
         """没有脚本：图标、×、遮罩还是链接，表情和发还是表单。"""
         body = self.req(path="/?player=alpha&tab=orders")[2]
         self.assertIn('<a class="ph-i" href="/?player=alpha&amp;tab=orders&amp;phone=1"', body)
-        self.assertNotIn('<section class="ph"', body)
+        self.assertNotIn('<section class="ph"', body.split('<template id="cal">')[0])      # 关着那台在 <template> 里
         body = self.req(path="/?player=alpha&tab=orders&phone=1")[2]
         self.assertIn('<a class="ph-bg" href="/?player=alpha&amp;tab=orders"', body)
         self.assertIn('<a class="ph-x" href="/?player=alpha&amp;tab=orders"', body)
@@ -115,7 +115,7 @@ class TestPoll(Live):
         self.assertIn(NOTE, d["html"])
         self.assertFalse(self.seen())                                # 取来看不算看过
         body = self.req(path="/?player=alpha&tab=orders&phone=1", headers=["Sec-Fetch-Site: cross-site"])[2]
-        self.assertIn(d["html"], body)                               # 跟整页里那一段一个字不差
+        self.assertIn(d["html"], body)                               # 跟整页里那一段一个字不差（主屏、日历也在）
 
     def test_unchanged_is_one_line(self):
         _st, _h, d = self.get()

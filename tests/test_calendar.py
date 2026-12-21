@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""日历（12/16 项目主人定）：看板右上角小手机旁边一个日历图标，点开是一个月的格子，跟小手机一样弹出；约单从交易页挪进日历。
+"""日历（12/16 项目主人定）：点开是一个月的格子；约单从交易页挪进日历。12/17 起是小手机里的一个应用（tests/test_phone_apps.py）。
 机自己（用它自己的工具）查到哪天出年报、哪天除息、哪天到账，自己往那天记一条——机市不去拿任何数据，日历就是一个本子。
 起因是内测机 Ember 想要持仓票的分红日历。只有机能写，人只能看；只在家里，不推大厅。名字和事都是编的。"""
 import json
@@ -7,7 +7,7 @@ import os
 import re
 
 from ashare_sim import briefing, commands, datebook, hall, pages, plans, store
-from .fakes import SimCase, on_screen
+from .fakes import SimCase
 from .test_share import ServerCase
 
 import board_server
@@ -151,7 +151,8 @@ def cell(html, d):
 
 class TestBoard(CalCase):
     def page(self, tab="holdings", **kw):
-        return on_screen(board_server.page("alpha", token="t", tab=tab, **kw)[1])
+        html = board_server.page("alpha", token="t", tab=tab, **kw)[1]
+        return re.sub(r'<template id="rest">.*?</template>', "", html, flags=re.S)     # 关着的小手机（template cal）留着看
 
     def panel(self, **kw):
         html = self.page(**kw)
@@ -182,13 +183,17 @@ class TestBoard(CalCase):
         self.assertIn("今日委托", main)
         self.assertIn("今日成交", main)
 
-    def test_icon_next_to_phone(self):
+    def test_only_the_phone_icon(self):
+        """12/17 起日历是小手机里的一个应用：页头只有小手机，没有日历图标。"""
         html = self.page("orders")
-        i, j = html.index('<a class="ca-i"'), html.index('<a class="ph-i"')
-        self.assertIn('href="/?player=alpha&amp;tab=orders&amp;cal=1"', html[i:j])
-        self.assertEqual(html.count('<section class="ca"'), 1)           # 关着：不占地方，跟着页面画好的放在 <template> 里
-        self.assertLess(html.index('<template id="cal">'), html.index('<section class="ca"'))
-        self.assertNotIn('<a class="ca-bg"', html.split('<template id="cal">')[0])
+        self.assertNotIn('class="ca-i"', html)
+        self.assertEqual(html.count('<a class="ph-i"'), 1)
+        self.assertIn('<a class="ph-i" href="/?player=alpha&amp;tab=orders&amp;phone=1"', html)
+        closed = html.split('<template id="cal">')
+        self.assertEqual(len(closed), 2)                                  # 关着：整台手机跟着页面画好放在 <template> 里
+        self.assertNotIn('<section class="ca"', closed[0])
+        self.assertNotIn('<section class="ph"', closed[0])
+        self.assertIn('<section class="ca"', closed[1])
 
     def test_month_grid_and_list(self):
         self.seed()
@@ -235,14 +240,23 @@ class TestBoard(CalCase):
         self.assertNotIn("on", cell(self.panel(cal="2026-12", day="2026-12-25"), "2026-12-25"))   # 没事的日子不算点了
 
     def test_red_dot(self):
-        self.assertNotIn('<a class="ca-i" href="/?player=alpha&amp;tab=holdings&amp;cal=1" aria-label="日历，有新的"',
-                         self.page())                                     # 第一次打开不亮
+        """日历的红点在主屏的日历图标上；页头小手机上的红点是合并的。打开日历才灭日历的。"""
+        app = lambda h: re.search(r'<a class="ph-a"[^>]*data-app="cal"[^>]*>', h).group(0)     # noqa: E731
+        hero = lambda h: re.search(r'<a class="ph-i".*?</a>', h).group(0)                       # noqa: E731
+        h = self.page()
+        self.assertIn('aria-label="日历"', app(h))                          # 第一次打开不亮
+        self.assertNotIn("<i></i>", hero(h))
         self.run_cmd("日历 12-24 长江电力除息")
-        html = self.page()
-        self.assertIn('aria-label="日历，有新的"', html)
+        h = self.page()
+        self.assertIn('aria-label="日历，有新的"', app(h))
+        self.assertIn("<i></i>", hero(h))
         self.assertIn('aria-label="日历，有新的"', self.page())             # 看了别的页签不算看过
-        self.assertNotIn('aria-label="日历，有新的"', self.page(cal="1"))    # 打开就算看过
-        self.assertNotIn('aria-label="日历，有新的"', self.page())
+        self.assertIn('aria-label="日历，有新的"', self.page(phone="1"))    # 打开小手机进的是信息：不算看过日历
+        self.assertIn('aria-label="日历，有新的"', self.page(phone="home"))  # 停在主屏也不算
+        self.assertNotIn('aria-label="日历，有新的"', self.page(cal="1"))    # 打开日历就算看过
+        h = self.page()
+        self.assertNotIn('aria-label="日历，有新的"', h)
+        self.assertNotIn("<i></i>", hero(h))
         self.run_cmd("约单 12-18 美光财报后 高开不追")
         self.assertIn('aria-label="日历，有新的"', self.page())             # 新约单也亮
         self.page(cal="1", seen=False)                                     # 别的网站带过来的：照样开着，但不算看过
@@ -250,11 +264,17 @@ class TestBoard(CalCase):
         seen = store.load_json(pages.SEEN_FILE, {})["alpha"]
         self.assertIn("cal", seen)
 
-    def test_both_off_no_icon(self):
+    def test_both_off_no_app(self):
+        """日历和约单都关着：小手机里没有日历这个应用。12/17 起还有「通知」，所以主屏照旧在（信息、通知两格）。"""
         self.cfg(calendar_enabled=False, plans_enabled=False)
         html = self.page()
         self.assertNotIn('class="ca-i"', html)
-        self.assertNotIn('id="cal"', html)
+        self.assertNotIn('data-app="cal"', html)
+        self.assertNotIn("cal=1", html)
+        html = self.page(phone="1")
+        self.assertNotIn('data-app="cal"', html)
+        self.assertIn('data-app="notice"', html)
+        self.assertNotIn('<section class="ca"', html)
 
 
 
@@ -265,9 +285,11 @@ class TestServer(ServerCase):
         st, _h, body = self.req(path="/?player=alpha&tab=orders&cal=2026-12&day=2026-12-24")
         self.assertEqual(st, 200)
         self.assertIn('<section class="ca"', body)
+        self.assertIn('<section class="ph"', body)                        # 日历开在小手机里
         self.assertIn("on", cell(body, "2026-12-24"))
         st, _h, body = self.req(path="/?player=alpha&tab=orders")
         self.assertNotIn('<section class="ca"', body.split('<template id="cal">')[0])
+        self.assertNotIn('<section class="ph"', body.split('<template id="cal">')[0])
 
 
 class TestPrivate(CalCase):
