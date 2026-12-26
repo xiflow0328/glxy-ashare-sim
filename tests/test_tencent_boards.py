@@ -198,6 +198,15 @@ class TestDailyBars(OpenCase):
         self.assertEqual(urllib.parse.parse_qs(u.query), {"param": ["sh609001,day,,,80,qfq"]})
         self.assertIn("%2C", u.query)                       # 逗号也编码
 
+    def test_index_bars(self):
+        """上证是 sh000001，不能照个股的规矩拼成 sz000001；只认那两个指数。"""
+        self.routes[KLINE] = self.reply("sh000001", [["2026-12-07", "3000", "3010.5", "3020", "2990", "1"]], key="day")
+        self.assertEqual(self.src.index_bars("sh000001", 5)["bars"][0]["close"], 3010.5)
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(self.urls[0]).query)["param"],
+                         ["sh000001,day,,,5,qfq"])
+        with self.assertRaises(ValueError):
+            self.src.index_bars("sh609001", 5)
+
     def test_star_market_volume_is_in_shares(self):
         """这个接口科创板（688/689）的量给的是股，别的是手：统一成手。"""
         self.routes[KLINE] = self.reply("sh689901", [["2026-12-07", "1", "1", "1", "1", "500000"]], key="day")

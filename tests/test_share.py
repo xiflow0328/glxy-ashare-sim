@@ -288,7 +288,7 @@ class TestLink(ShareCase):
 
     def test_get_link_with_live_session_goes_straight_in(self):
         """已经点过「进入看板」的浏览器再点同一条链接：直接回看板，不再出确认页，也不发新 cookie、不动账本。
-        （项目主人 12/18：已经登着的，每回都要多点一下）"""
+        （项目主人 12/18：从别的页面的门点进来，每回都要多点一下）"""
         cookie, _h = self.enter()
         before = self.on_disk()
         st, head, body = self.req("GET", "/f/" + self.tok, cookie=cookie)

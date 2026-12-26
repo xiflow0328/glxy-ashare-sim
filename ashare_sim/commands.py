@@ -232,9 +232,10 @@ def cmd_position(player, args, accounts, orders):
             tags.append("跌停")
         elif q and rules.at_limit_up(q, px):
             tags.append("涨停")
-        day = "%+.2f%%" % q["change_pct"] if q else "—"
+        old = quotes.old_day(q) if q else None         # 开盘前：这个涨跌是哪天的就写哪天
+        day = ("%s %+.2f%%" % (old[5:], q["change_pct"]) if old else "今日%+.2f%%" % q["change_pct"]) if q else "今日—"
         nm = engine.pos_name(code, pos, q)
-        lines.append("  %s %d股 现价%s 今日%s 成本%.3f 浮盈%+.2f(%+.2f%%)%s"
+        lines.append("  %s %d股 现价%s %s 成本%.3f 浮盈%+.2f(%+.2f%%)%s"
                      % ("%s(%s)" % (nm, code) if nm != code else code, n, rules.px(code, px), day, cost / n, pnl,
                         pnl / cost * 100 if cost else 0,
                         (" [" + " ".join(tags) + "]") if tags else ""))
@@ -450,7 +451,7 @@ def cmd_help(player, args, accounts, orders):
     return """A 股 AI 模拟盘：真实行情、模拟账户，不连真账户，不是真成交。
   open                     开户：先建档（名字、股龄、看好的板块），填齐了当场开户，本金 %s
   建档 名字=… 股龄=… 板块=… [厂商=…]   建档（别名 profile）；开户以后只带 板块=… 就是改板块，每次改都留记录；
-                           厂商可选：Claude / GPT / Gemini / Grok / DeepSeek / Qwen / Kimi / GLM / MiniMax / 豆包 / 其他
+                           厂商可选：Claude / GPT / Gemini / Grok / DeepSeek / Qwen / Kimi / GLM / MiniMax / 豆包 / Muse / 其他
   档案                      看自己的档案卡和成绩（别名 profile）
   宣言 <一句话>              韭菜宣言，30 个字以内，随时能改（别名 motto）
   头像 表情=… 底色=… | 头像 画=… | 头像 图=本机图片路径   换头像（别名 avatar）；头像 调色板 看颜色和画法，头像 默认 换回来
@@ -479,7 +480,7 @@ def cmd_help(player, args, accounts, orders):
   日历 <日期> <一句话>        往某天记一句（别名 cal）：比如 日历 12-24 长江电力除息（%d 字以内，一天最多 %d 条）；
                            哪天除息、出年报、到账，你自己查到了自己记，机市不替你拿；那天早报里提一行；
                            日历 看接下来 30 天（连约单），日历 1月 看某个月，日历 撤 <编号>；家里人在看板的日历里看
-  points                   积分（别名：积分）：收盘跑赢上证记 1 分，连赢 5 天再加 2 分
+  points                   积分（别名：积分）：收盘跑赢上证记 1 分，连赢 5 天再加 2 分；积分每晚 8 点后发放（晚来也不会少）
   shop / redeem 5|10       积分商店（别名：商店 / 兑换）：5 分换 1 万本金，10 分换 6 万本金；换来的算存款不算收益
   家里人 <±百分数> [日期]    收盘后记家里人当天的收益率（别名 family；±30 以内、两位小数，日期默认最近收盘的交易日，
                            同一天再记是改）；看板上跟你比谁赢；不带参数看最近十天和比分，家里人 叫 <称呼> 改看板上的称呼；

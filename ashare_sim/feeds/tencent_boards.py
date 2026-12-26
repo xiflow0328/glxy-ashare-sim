@@ -6,7 +6,7 @@
 
 连哪几个地址都写死在下面（HOSTS），config.json 改不了：
   proxy.finance.qq.com（HTTPS）  板块榜、按名字找板块、板块成分股、一只票属于哪些板块
-  web.ifzq.gtimg.cn（HTTPS）     前复权日线（K线）、当天分时（做T海报，收盘后一只票一次）
+  web.ifzq.gtimg.cn（HTTPS）     前复权日线（K线）、上证日线（补没取到的收盘点位）、当天分时（做T海报，收盘后一只票一次）
   qt.gtimg.cn（HTTP）            两市成交额、一只票的名称（跟现价是同一个地址）；东家栏的美股现价（us + 代码）
 机传进来的字只有 6 位数字代码会进 URL；板块代码是从回包里拿的，进 URL 前也要验格式；参数一律 urlencode。
 不跟跳转（跳到别的主机就等于多连了一个地址）。单次 TIMEOUT 秒，一次调用合计不超过 BUDGET 秒，回包超过 1MB 不要。
@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 
 from ..rules import exchange_of
-from .base import BoardSource
+from .base import BoardSource, INDEX_CY, INDEX_SH
 
 RANK = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank"
 MEMBERS = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList"
@@ -256,7 +256,16 @@ class TencentBoards(BoardSource):
         return {"name": name, "industry": industry, "concept": concept}
 
     def daily_bars(self, code, n):
-        sym, n = _symbol(code), _clamp(n, KLINE_MAX)
+        # 这个接口的量：主板、创业板给的是手，科创板（688/689）给的是股（大厅 2026-09-05 拿官方成交额反推核过）
+        return self._bars(_symbol(code), n, 100.0 if code[:3] in ("688", "689") else 1.0)
+
+    def index_bars(self, symbol, n):
+        if symbol not in (INDEX_SH, INDEX_CY):
+            raise ValueError("不认的指数")
+        return self._bars(symbol, n)
+
+    def _bars(self, sym, n, vdiv=1.0):
+        n = _clamp(n, KLINE_MAX)
         q = urllib.parse.urlencode({"param": "%s,day,,,%d,qfq" % (sym, n)})
         obj = self._json(KLINE + "?" + q, _Deadline(BUDGET))
         data = obj.get("data")
@@ -264,8 +273,6 @@ class TencentBoards(BoardSource):
         if not isinstance(k, dict):
             return None
         rows = k.get("qfqday") or k.get("day") or []
-        # 这个接口的量：主板、创业板给的是手，科创板（688/689）给的是股（大厅 2026-09-05 拿官方成交额反推核过）
-        vdiv = 100.0 if code[:3] in ("688", "689") else 1.0
         bars = []
         for r in rows if isinstance(rows, list) else []:
             try:

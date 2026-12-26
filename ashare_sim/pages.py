@@ -14,7 +14,6 @@ from datetime import date, timedelta
 from . import (allowance, config, datebook, employer, engine, hall, notice, phone as handset, points, profile, quotes,
                review, rival, sector_ruler, store, tday, track, tradecal, ui, watch)
 from .feeds.base import INDEX_SH
-from .rules import quote_date
 from .ui import FLOW_RECENT, HIST_DAYS, HIST_DEFAULT, TABS, _md
 
 PAY_SHOWN = 30            # 钱包里的进账记录给最近几行
@@ -124,10 +123,13 @@ def gather(player, accounts, orders):
     trades = store.read_jsonl(engine.TRADES)
     idx = quotes.indices()
     sh = idx.get(INDEX_SH)
-    d = (quote_date(sh) if sh else None) or tradecal.last_session_date().isoformat()
     codes = [c for c, p in acct["positions"].items() if engine.pos_shares(p)]
     eyes = watch.watching(player, acct)             # 自选里没持仓的：持仓页签持仓表下面那一块「在看」
-    qs = quotes.get(set(codes) | set(eyes) | engine.traded_codes(player, d, trades)) if codes or trades or eyes else {}
+    want = set(codes) | set(eyes)
+    for x in {quotes.session_day(sh), quotes.prev_session()}:
+        want |= engine.traded_codes(player, x, trades)
+    qs = quotes.get(want) if want else {}
+    d = quotes.session_day(sh, [qs[c] for c in codes if c in qs])
     total, mv = engine.net_worth(acct, qs)
     ret = engine.total_return(acct, total)
     gap = None
@@ -195,7 +197,9 @@ def gather(player, accounts, orders):
         score = {"balance": pb["balance"], "earned": pb.get("earned", 0), "spent": pb.get("spent", 0),
                  "streak": pb.get("streak", 0), "to_bonus": points.to_bonus(pb),
                  "week": week_wins, "flows": recent, "total": len(points.all_flows(player)),
-                 "waiting": points.waiting(player, acct)}      # 今天的收盘价还没到：页签上明说一句
+                 "waiting": points.waiting(player, acct),      # 今天的收盘价还没到：页签上明说一句
+                 "pending": points.pending(player, acct),      # 在等今晚八点，或者在等哪天的上证点位
+                 "skipped": points.skipped_line(pb)}           # 哪天的点位一直没取到、没算
     pf = profile.get(acct)
 
     return {
@@ -203,7 +207,7 @@ def gather(player, accounts, orders):
         "session": tradecal.session_state(), "trading_day": tradecal.is_trading_day(),
         "total": total, "ret": ret, "gap": gap, "mv": mv, "avail": engine.avail_cash(acct),
         "all_pnl": round(total - engine.principal(acct), 2),       # 累计盈亏：总资产减本金（积分换来的本金不算赚的）
-        "day": _day_label(d, today), "day_pnl": engine.day_pnl(acct, qs, d, trades),
+        "day": _day_label(d, today), "day_pnl": (review.day_change(acct, qs, total, d, trades) or (None,))[0],
         "sh_pct": sh["change_pct"] if sh else None,
         "rows": chart_rows, "high": high, "high_day": None if not target else _day_label(target, today),
         "holdings": holdings, "fills": fills, "pend": pend, "pocket": pocket,

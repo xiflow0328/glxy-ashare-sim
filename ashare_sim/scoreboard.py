@@ -16,9 +16,8 @@
 
 不给金额、持仓、钱包、纸条：这一行要能原样贴到桌子外面去。数字不四舍五入，展示的人自己定几位。
 """
-from . import engine, profile, quotes, review, store, tradecal
+from . import engine, profile, quotes, review, store
 from .feeds.base import INDEX_SH
-from .rules import quote_date
 
 FIELDS = ("player", "name", "avatar", "age", "ret", "vs_index", "day", "week", "sells", "traded")
 
@@ -30,13 +29,14 @@ def scores(accounts):
         return None, []
     idx = quotes.indices()
     sh = idx.get(INDEX_SH)
-    d = (quote_date(sh) if sh else None) or tradecal.last_session_date().isoformat()
     trades = store.read_jsonl(engine.TRADES)
     codes = set()
     for name, a in accounts.items():
         codes |= set(a["positions"])
-        codes |= engine.traded_codes(name, d, trades)
+        for x in {quotes.session_day(sh), quotes.prev_session()}:
+            codes |= engine.traded_codes(name, x, trades)
     qs = quotes.get(codes)
+    d = quotes.session_day(sh, qs.values())
     placed = {t.get("player") for t in trades}
     try:
         placed |= {o.get("player") for o in store.load_ledger(engine.ORDERS, [])}
@@ -47,9 +47,8 @@ def scores(accounts):
         engine.ensure_index_base(a, idx)
         total, _ = engine.net_worth(a, qs)
         ret = engine.total_return(a, total)
-        pnl = engine.day_pnl(a, qs, d, trades)
-        base = engine.day_base(a, total, pnl, d) if pnl is not None else 0
-        day = pnl / base * 100 if pnl is not None and base else None
+        got = review.day_change(a, qs, total, d, trades)
+        day = got[0] / got[1] * 100 if got and got[1] else None
         ib = a.get("index_base")
         vs = ret - (sh["price"] / ib - 1) * 100 if ib and sh else None
         st = review.stats(name, "week", engine.deposits(a))

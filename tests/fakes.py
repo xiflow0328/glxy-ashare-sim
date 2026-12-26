@@ -96,6 +96,7 @@ class FakeBoards(BoardSource):
         self.plates = {}                # 6 位代码 -> {"name", "industry": [...], "concept": [...]}
         self.minutes = {}               # 6 位代码 -> {"date": "YYYY-MM-DD", "points": [("0930", 价), ...]}
         self.bars = {}                  # 6 位代码 -> {"name", "bars": [{"date", "open", "close", "high", "low", "volume"}]}
+        self.index = {}                 # 上证日 K：日期 -> 收盘点位；空着 = 这个来源不给
         self.us = {}                    # 美股代码 -> {"name", "price", "pct", "time"}（东家栏）
 
     def _hit(self, what):
@@ -135,6 +136,12 @@ class FakeBoards(BoardSource):
         self._hit(("bars", code, n))
         got = self.bars.get(code)
         return {"name": got["name"], "bars": got["bars"][-n:]} if got else None
+
+    def index_bars(self, symbol, n):
+        self._hit(("index", symbol, n))
+        bars = [{"date": d, "open": c, "close": c, "high": c, "low": c, "volume": 1e6}
+                for d, c in sorted(self.index.items()) if d <= self.clock().strftime("%Y-%m-%d")]
+        return {"name": "上证指数", "bars": bars[-n:]} if bars else None
 
     def minute_line(self, code):
         self._hit(("minute", code))

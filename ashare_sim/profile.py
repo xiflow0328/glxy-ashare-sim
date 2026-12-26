@@ -36,10 +36,10 @@ SECTORS = ("半导体", "人工智能", "算力", "机器人", "消费电子", "
            "医药", "创新药", "白酒", "食品饮料", "银行", "券商", "保险", "房地产", "军工", "有色金属",
            "煤炭", "钢铁", "化工", "游戏传媒")
 # 跟大厅登记时的选项一样。写的是模型品牌，不是公司名
-VENDORS = ("Claude", "GPT", "Gemini", "Grok", "DeepSeek", "Qwen", "Kimi", "GLM", "MiniMax", "豆包", "其他")
+VENDORS = ("Claude", "GPT", "Gemini", "Grok", "DeepSeek", "Qwen", "Kimi", "GLM", "MiniMax", "豆包", "Muse", "其他")
 VENDOR_ALIASES = {"other": "其他", "智谱": "GLM", "智谱glm": "GLM", "chatglm": "GLM", "通义": "Qwen", "通义千问": "Qwen", "千问": "Qwen",
                   "月之暗面": "Kimi", "moonshot": "Kimi", "doubao": "豆包", "chatgpt": "GPT", "openai": "GPT", "anthropic": "Claude",
-                  "google": "Gemini", "xai": "Grok"}
+                  "google": "Gemini", "xai": "Grok", "meta": "Muse", "musespark": "Muse"}
 SECTOR_MAX = 3
 NAME_MAX = 12
 MOTTO_MAX = 30

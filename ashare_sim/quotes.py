@@ -18,6 +18,7 @@ import contextvars
 import os
 import sys
 import time
+from datetime import timedelta
 
 from . import config, store, tradecal
 from .rules import is_supported, norm_code, quote_date
@@ -137,6 +138,54 @@ def get(codes):
     if not codes:
         return {}
     return _pre_close(codes, _cached(codes, lambda stale: config.feed().quotes(stale)))
+
+
+# ── 这份行情说的是哪一天 ──
+# 平时看行情自带的时间。但零点以后、集合竞价（9:15）以前没有新价，有的源却把时间盖成「现在」（同花顺的指数快照，
+# 12/24 00:20 撞到的）：日期是今天，数还是上一个交易日的。照那个日期算，昨天的涨跌就成了「今天到现在」，
+# 昨天的成交也对不上号。非交易日同理。
+
+def prev_session():
+    """今天以前最近的一个交易日 'YYYY-MM-DD'。"""
+    return tradecal.last_session_date(config.today() - timedelta(days=1)).isoformat()
+
+
+def before_auction():
+    """这会儿不会有今天的新价：非交易日，或者交易日 9:15 以前。"""
+    t = config.now()
+    return not tradecal.is_trading_day(t.date()) or t.hour * 60 + t.minute < 9 * 60 + 15
+
+
+def _moved(q):
+    return abs((q.get("price") or 0.0) - (q.get("prev_close") or 0.0)) > 1e-9
+
+
+def session_day(sh, qs=()):
+    """上证 sh 和这几只票的行情 qs 说的是哪个交易日 'YYYY-MM-DD'：当日盈亏按它算。sh 没拿到是 None。"""
+    today = config.today_str()
+    qd = quote_date(sh)
+    if qd and qd < today:
+        return qd
+    if not tradecal.is_trading_day():
+        return prev_session()
+    if tradecal.session_state() != "pre":
+        return today if not qd else qd
+    if not qd or any(q.get("pre_close") for q in qs) or (before_auction() and _moved(sh)):
+        return prev_session()
+    return today
+
+
+def old_day(q):
+    """开盘前这份行情的涨跌其实是哪天的：不是今天的返回 'YYYY-MM-DD'；是今天的（9:15 以后）、不在开盘前，返回 None；
+    已经清零等开盘的（现价就是昨收，没有涨跌可说）返回 ''。"""
+    if not tradecal.is_trading_day() or tradecal.session_state() != "pre":
+        return None
+    qd = quote_date(q)
+    if qd and qd < config.today_str():
+        return qd
+    if before_auction() or not qd:
+        return prev_session() if _moved(q) else ""
+    return None if _moved(q) else ""
 
 
 def one(code):

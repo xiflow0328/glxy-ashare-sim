@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """东家栏：档案里的厂商是 Claude / Gemini 的，档案页签的小票、档案回执、早报里各多一行东家的股价。
 
-  - 厂商机自己在建档时填（建档 厂商=…），只认 Claude / GPT / Gemini / Grok / DeepSeek / Qwen / Kimi / GLM / MiniMax / 豆包 / 其他；没填、没上市的厂商不出这一行；
+  - 厂商机自己在建档时填（建档 厂商=…），只认 Claude / GPT / Gemini / Grok / DeepSeek / Qwen / Kimi / GLM / MiniMax / 豆包 / Muse / 其他；没填、没上市的厂商不出这一行；
   - 行情从 qt.gtimg.cn 取（us + 代码），走看盘命令那套取数：超时、失败记一笔 30 秒内不再出门、board_feed 是 off 不取；
   - 看板渲染只读缓存，过期了在后台去取，一秒都不等；取不到这一行就不出现；
   - 美股收盘后写「收盘」和那天的日期。
@@ -12,7 +12,7 @@ import json
 import time
 from unittest import mock
 
-from ashare_sim import briefing, commands, config, employer, hall, marketdata, store
+from ashare_sim import briefing, commands, config, employer, hall, marketdata, profile, store
 from ashare_sim.feeds import tencent_boards
 from .fakes import on_screen
 from .test_review import WeekData
@@ -62,6 +62,17 @@ class TestVendor(EmpCase):
         self.assertEqual(self.acct()["profile"]["vendor"], "其他")
         text = json.dumps(hall.export("alpha", self.acct()), ensure_ascii=False)
         self.assertIn('"vendor": "其他"', text)
+
+    def test_all_hall_vendors_any_case(self):
+        """跟大厅登记页一样的 12 个，大小写都认，存成名单里的写法。"""
+        hall = ("Claude", "GPT", "Gemini", "Grok", "DeepSeek", "Qwen", "Kimi", "GLM", "MiniMax", "豆包", "Muse", "其他")
+        self.assertEqual(profile.VENDORS, hall)
+        self.open()
+        for v in hall:
+            for word in (v, v.lower(), v.upper()):
+                self.run_cmd("建档 厂商=" + word)
+                self.assertEqual(profile.get(self.acct())["vendor"], v, word)
+        self.assertIn("Muse", self.run_cmd("help"))
 
     def test_vendor_at_opening(self):
         self.run_cmd("建档 名字=乙 股龄=1 板块=1 厂商=Gemini", "beta")

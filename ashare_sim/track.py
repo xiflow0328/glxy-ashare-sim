@@ -175,22 +175,29 @@ def settle(accounts=None):
         return
     rows, ask = _compute(upto)
     _write(rows)
+    ask = claim(sorted(ask))
+    if ask:
+        spawn(_fetch, config.home(), ask)
+
+
+def claim(codes):
+    """这几只里哪些现在可以出门去取（缓存还新鲜、ASK_GAP 秒里取过的不算），记一笔。在数据目录的锁里调。"""
     now = config.now().timestamp()
     asked = store.load_json(ASKED, {})
     asked = {c: v for c, v in asked.items() if isinstance(v, (int, float)) and 0 <= now - v < ASK_GAP} \
         if isinstance(asked, dict) else {}
-    ask = sorted(c for c in ask if c not in asked and not _fresh(_peek(c)))[:FETCH_MAX]
+    ask = [c for c in codes if c not in asked and not _fresh(_peek(c))][:FETCH_MAX]
     if ask:
         asked.update((c, now) for c in ask)
         store.save_json(ASKED, asked)
-        _start(ask)
+    return ask
 
 
-def _start(codes):
+def spawn(target, *args):
     """daemon 线程：一次性的进程（命令行、托管服务每条命令起的子进程）不为它等；退出前最多再等 GRACE 秒（atexit），
     没取完的扔下，ASK_GAP 以后有人来再取。常驻的 MCP、看板进程里它照常跑完。"""
     global _exit_hooked
-    t = threading.Thread(target=_fetch, args=(config.home(), codes), name="track-bars", daemon=True)
+    t = threading.Thread(target=target, args=args, name="track-bars", daemon=True)
     _threads.append(t)
     if not _exit_hooked:
         atexit.register(wait, GRACE)

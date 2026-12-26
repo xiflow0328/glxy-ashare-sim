@@ -805,7 +805,7 @@ def avatar_form(vm, token, ln=None):
 
 def hall_line(vm):
     """档案页签最底下一行：推到大厅　开着 / 关着，开着的话后面跟上次推的结果。只读：推不推是机自己定的。
-    配了大厅地址才有（vm["hall"]["shown"]）；旁边不放说明，怎么回事看 推大厅 状态 或 docs/使用手册.md。"""
+    配了大厅地址才有（vm["hall"]["shown"]）；旁边不放说明，怎么回事看 推大厅 状态 或 README。"""
     h = vm.get("hall") or {}
     if not h.get("shown"):
         return ""
@@ -851,13 +851,13 @@ def points_panel(vm):
     s = vm["points"]
     if not s:
         return '<div class="card small">积分没开：在 config.json 里把 points_enabled 设成 true。</div>'
-    out = ['<div class="card">', sec("积分", points.RULE),
+    out = ['<div class="card">', sec("积分", points.RULE + "；" + points.WHEN),
            '<div class="points serif">%d</div>' % s["balance"],
            '<div class="gain">本周跑赢 %d 天 · 再连赢 %d 天多拿 %d 分</div>' % (s["week"], s["to_bonus"], points.BONUS),
            '</div>', '<div class="card">', sec("商店", "攒够了机自己换；换来的本金算存进去的钱，不算赚的"),
            '<div class="grid">']
-    if s.get("waiting"):                            # 交易日 15:00 以后、今天的收盘价还没到
-        out.insert(4, '<div class="gain">%s</div>' % e(points.WAIT))
+    out[4:4] = ['<div class="gain">%s</div>' % e(s[k])      # 今天的收盘价还没到；在等八点、等上证点位；哪天没算
+                for k in ("waiting", "pending", "skipped") if s.get(k)]
     for n, x in points.SHOP:
         ok = s["balance"] >= n
         out.append('<div class="gitem%s"><b>%d 分</b><span>换 %g 万本金</span><small>%s</small></div>'
@@ -888,7 +888,8 @@ def _flow_rows(flows):
     rows = []
     for f in flows:
         word = ("跑赢上证" + ("，连赢 %d 天" % f.get("streak", 0) if f.get("bonus") else "")
-                if f.get("kind") == "earn" else "换了 %g 万本金" % (f.get("amount", 0) / 10000))
+                if f.get("kind") == "earn" else "重新比过，" + points.fix_word(f)
+                if f.get("kind") == "fix" else "换了 %g 万本金" % (f.get("amount", 0) / 10000))
         rows.append([e(_md(f.get("date") or (f.get("time") or "")[:10])), e(word),
                      "%+d" % f.get("points", 0), "%d" % f.get("balance", 0)])
     return rows

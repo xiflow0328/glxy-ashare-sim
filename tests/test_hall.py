@@ -14,6 +14,7 @@ import socket
 import ssl
 import threading
 import time
+import unittest
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
@@ -262,6 +263,14 @@ class TestLunchTime(HallCase):
         self.run_cmd("orders")
         self.assertEqual([t["time"] for t in self.payload()["trades"]], ["13:01:00", "13:01:00"])
 
+    def test_clock_is_beijing_without_touching_the_machine_zone(self):
+        """不改本机时区也验一遍（Windows 没有 time.tzset，上面那条在那儿跑不了）：老流水的时刻就是时间戳按北京时间读出来的那个。"""
+        ts = datetime(2026, 12, 11, 12, 11, 46, tzinfo=config.CST).timestamp()
+        self.assertEqual(engine.trade_clock({"ts": ts, "date": self.DAY}), "12:11:46")
+        self.assertEqual(engine.trade_clock({"ts": ts, "date": self.DAY}),
+                         datetime.fromtimestamp(ts, config.CST).strftime("%H:%M:%S"))
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "这台机器没有 time.tzset（Windows）：换时区那条跳过，上面那条不靠它")
     def test_clock_is_beijing_whatever_the_machine_zone(self):
         """本机时区不是北京（比如在美国）：老流水（没有 time）从时间戳算的时刻照样按北京时间写，引擎判交易时段也按北京时间。"""
         ts = datetime(2026, 12, 11, 12, 11, 46, tzinfo=config.CST).timestamp()

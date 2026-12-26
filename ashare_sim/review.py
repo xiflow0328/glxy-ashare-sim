@@ -5,7 +5,8 @@
   {"date", "player", "kind", "total", "index", "ts"}
   kind = "open"   开户那一刻记的起点：总资产 = 本金，index = 开户那一刻的上证点位
          "close"  某个交易日收盘后的总资产和上证收盘点位；每台机每天只记一次
-  index 取不到就是 null，复盘比上证时跳过这几行。
+  index 取不到就先记 null，事后拿上证日 K 补（index_fill）：补上的另写一行 kind = "index"，player_rows 读的时候并回去。
+         还没补上的，复盘比上证时跳过。
   dep    这一行的总资产里含多少存进来的钱（积分换来的本金）。没存过款的账户不写这一项。
 
 什么时候记：不需要后台进程。交易日 15:00（含 15:00 整）之后、到下一个交易日开盘前，第一次有人调用
@@ -28,10 +29,11 @@ trade（哪条命令都算）时，给还没记的账户补上那个交易日的
   存款前那一刻的总资产 ÷ 上一条日线，再乘 下一条日线 ÷ (存款前那一刻 + 存款)。
 这样存款那一刻收益率、跑赢上证、走势图、最大回撤都不跳（见 curve）。没有存款的那段跟原来算法一样。
 """
+import math
 import sys
 import time
 import traceback
-from datetime import timedelta
+from datetime import date, timedelta
 
 from . import config, engine, quotes, rules, store, tday, tradecal
 from .feeds.base import INDEX_SH
@@ -65,8 +67,11 @@ def closed_session(t=None):
 
 
 def close_price(q, d):
-    """d 那天的收盘价：行情已经是之后的日子就用昨收，否则用现价。"""
+    """d 那天的收盘价：行情已经是之后的日子就用昨收，否则用现价。
+    日期是今天、可今天还没有新价的（见 quotes.session_day 上面那段），现价就是最近那个收盘。"""
     qd = quote_date(q)
+    if qd == config.today_str() and quotes.before_auction():
+        qd = d
     px = q.get("prev_close") if qd and qd > d else q.get("price")
     return px if rules.valid_price(px) else None
 
@@ -165,16 +170,16 @@ def close_pending(player, acct=None, t=None):
 
 
 def housekeeping(accounts, push=True):
-    """每次调用 trade 在撮合之后先走一遍：补记收盘日线，收盘后结钱包（allowance.sync），出海报（phone.record_posters），
+    """每次调用 trade 在撮合之后先走一遍：补记收盘日线，补上空着的上证点位（index_fill.fill），收盘后结钱包（allowance.sync），出海报（phone.record_posters），
     结算积分，记看好板块的尺子收盘价，对约单，最后补记成交跟踪（track.settle：之后第 1/3/5 个交易日的收盘）。
     出错只写 stderr，不挡正常命令；下次调用会再试。返回没做成的那几步的名字（都做成了是空列表）。
     最后看一眼推大厅（hall.auto）：开着的，盘中有新成交、或者收过盘还没推的，备好导出交给后台线程去推；
     它自己吞掉一切错，不算进没做成的。push=False 不看这一眼：机调用命令时，命令做完（它自己下的单也成交了）再看。"""
-    from . import allowance, hall, phone, plans, points   # 它们要用这里的日线，放在函数里导入免得互相导入
+    from . import allowance, hall, index_fill, phone, plans, points   # 它们要用这里的日线，放在函数里导入免得互相导入
     from . import sector_ruler, track
     failed = []
-    for step in (record_closes, allowance.sync, phone.record_posters, points.settle, sector_ruler.record, plans.check,
-                 track.settle):
+    for step in (record_closes, index_fill.fill, allowance.sync, phone.record_posters, points.settle,
+                 sector_ruler.record, plans.check, track.settle):
         try:
             step(accounts)
         except Exception:
@@ -187,12 +192,46 @@ def housekeeping(accounts, push=True):
 
 # ── 读日线 ──
 
+def has_index(r):
+    """这条日线有没有上证点位。"""
+    v = r.get("index")
+    return isinstance(v, (int, float)) and math.isfinite(v) and v > 0
+
+
+def rows_by_player(accounts):
+    rows = store.read_jsonl(EQUITY)
+    return {name: player_rows(name, rows) for name in accounts}
+
+
 def player_rows(player, rows=None):
-    """这台机的日线，按日期排好；同一天开户起点排在收盘前面。"""
+    """这台机的日线，按日期排好；同一天开户起点排在收盘前面。事后补的上证点位并进去，那几条带 late = True。"""
     rows = store.read_jsonl(EQUITY) if rows is None else rows
     mine = [r for r in rows if r.get("player") == player and r.get("date")
             and isinstance(r.get("total"), (int, float))]
+    late = {(r.get("date"), r.get("of")): r["index"] for r in rows
+            if r.get("kind") == "index" and r.get("player") == player and has_index(r)}
+    if late:
+        mine = [dict(r, index=late[(r["date"], r.get("kind"))], late=True)
+                if not has_index(r) and (r["date"], r.get("kind")) in late else r for r in mine]
     return sorted(mine, key=lambda r: (r["date"], 0 if r.get("kind") == "open" else 1, r.get("ts", 0)))
+
+
+def day_change(acct, qs, total, d, trades=None):
+    """d 那个交易日的 (盈亏, 分母)，算不出来是 None。
+
+    开盘前看上一个交易日的：先用记下的收盘日线（那天的收盘减前一天的收盘，扣掉存款）；没记全才拿行情算，
+    而且手上每一只的行情都得是 d 那天的，不然不算——宁可不说，不拿别的日子的涨跌顶。别的时候照行情算（engine.day_pnl）。"""
+    if tradecal.is_trading_day() and tradecal.session_state() == "pre" and d < config.today_str():
+        rows = player_rows(acct["player"])
+        i = next((i for i, r in enumerate(rows) if r.get("kind") == "close" and r["date"] == d), 0)
+        before = tradecal.last_session_date(date.fromisoformat(d) - timedelta(days=1)).isoformat()
+        if i and rows[i - 1]["date"] >= before:
+            a, b = rows[i - 1], rows[i]
+            return b["total"] - a["total"] - (dep(b) - dep(a)), a["total"]
+        if any(quote_date(q) != d for c, q in qs.items() if c in acct["positions"]):
+            return None
+    pnl = engine.day_pnl(acct, qs, d, trades)
+    return None if pnl is None else (pnl, engine.day_base(acct, total, pnl, d))
 
 
 def dep(r):

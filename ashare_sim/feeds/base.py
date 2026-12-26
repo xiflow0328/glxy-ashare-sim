@@ -73,6 +73,8 @@ class BoardSource:
                                "concept": [概念]}；没有这只票返回 None
       daily_bars(code, n)      最近 n 根前复权日线：{"name": 名称, "bars": [{"date": "YYYY-MM-DD", "open", "close",
                                "high", "low", "volume": 成交量（手）}, ...从旧到新]}；没有这只票返回 None
+      index_bars(symbol, n)    同上，但给的是指数，symbol 带交易所前缀（"sh000001" 上证）：补记没取到的上证收盘点位用。
+                               没有就返回 None。不写也行：收盘时没取到的上证点位就一直空着，积分等到下一个交易日 20:00，那天不算
       minute_line(code)        最近一个交易日的分时：{"date": "YYYY-MM-DD", "points": [("0930", 价), ...从早到晚]}；
                                没有这只票返回 None。不写这个方法也行：做T海报就不画线
       us_quote(symbol)         一只美股的现价（东家栏用）：{"name", "price", "pct": 涨跌幅（百分数）,
@@ -99,6 +101,9 @@ class BoardSource:
 
     def daily_bars(self, code, n):
         raise NotImplementedError
+
+    def index_bars(self, symbol, n):
+        return None
 
     def minute_line(self, code):
         raise NotImplementedError

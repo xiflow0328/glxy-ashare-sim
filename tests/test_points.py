@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""积分和商店：收盘跑赢上证记分、连赢 5 天加分、幂等、拿不到上证不结算不算断；
+"""积分和商店：收盘跑赢上证记分、连赢 5 天加分、幂等、拿不到上证先不结、等到了再结；
 两档兑换、分不够、人不能替机换；换来的本金算存款：收益率、走势图、复盘、早报都不跳；钱包跟存款没有关系。"""
 import contextlib
 import io
@@ -7,7 +7,7 @@ import json
 import os
 import re
 
-from ashare_sim import briefing, commands, config, engine, points, store
+from ashare_sim import briefing, commands, config, engine, points, store, track
 from ashare_sim.feeds.base import INDEX_SH
 from .fakes import on_screen
 from .test_review import WeekData
@@ -71,9 +71,18 @@ class PointsCase(WeekData):
             del self.hold_on_open
 
     def close(self, day, idx, player="alpha"):
-        """股价不动，只动上证。上证跌 = 跑赢。"""
+        """股价不动，只动上证。上证跌 = 跑赢。收盘后来一趟记日线，20:00 再来一趟领分。"""
         self.at(day + " 15:30")
         self.feed.set_index(INDEX_SH, idx, idx)
+        self.run_cmd("position", player)
+        self.evening(day, player)
+
+    def close_day(self, day, price, prev, idx, player="alpha"):
+        super().close_day(day, price, prev, idx, player)
+        self.evening(day, player)
+
+    def evening(self, day, player="alpha"):
+        self.at(day + " 20:00")
         self.run_cmd("position", player)
 
     def run_days(self, days, start_idx, step):
@@ -138,16 +147,19 @@ class TestEarn(PointsCase):
         self.assertEqual(pts(), 2)
         self.assertEqual(len(flows("earn")), 2)
 
-    def test_missing_index_day_is_skipped_not_broken(self):
+    def test_missing_index_day_holds_the_next_day_too(self):
         self.open()
         self.run_days(DAYS[:3], 3000.0, -10)          # 12-08、12-09 赢，上证 2970
         self.at("2026-12-10 15:30")
-        del self.feed.idx[INDEX_SH]                   # 12-10 取不到上证
+        del self.feed.idx[INDEX_SH]                   # 12-10 取不到上证，看盘来源里也没有
         self.run_cmd("position")
-        self.assertEqual((pts(), book()["streak"]), (2, 2))
-        self.run_days(DAYS[4:7], 2970.0, -10)         # 12-11 跟 12-09 比；12-14、12-15 接着赢
-        self.assertEqual(book()["streak"], 5)
-        self.assertEqual(pts(), 5 + 2)
+        track.wait()
+        self.at("2026-12-11 15:30")                   # 12-11 有点位，也跟着等
+        self.feed.set_index(INDEX_SH, 2950.0, 2950.0)
+        self.run_cmd("position")
+        track.wait()
+        self.assertEqual((pts(), book()["streak"], book()["upto"]), (2, 2, "2026-12-09"))
+        self.assertIn("12-10 的上证收盘还没到，到了再发", self.run_cmd("points"))
 
     def test_account_with_stock_compares_daily_returns(self):
         # WeekData 一周：12-08 账户 +2.00% 上证 +1.00% 赢；12-09 −0.98% 对 −0.99% 赢；

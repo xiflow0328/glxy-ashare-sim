@@ -17,6 +17,7 @@ import sys
 from datetime import datetime, timedelta
 
 from . import config, rules, store, tradecal
+from .feeds.base import INDEX_SH
 
 CACHE = "board_cache.json"
 LOCK = ".board_cache.lock"
@@ -43,6 +44,7 @@ INDEX_NOTE = "%s 是指数，查不了所属板块；看板块用：板块、概
 KLINE_SHOW = 5
 KLINE_MAX = 60
 KLINE_FETCH = 80           # 一次要 80 根：最多给 60 根，加上算 20 日均线和第一根涨跌要的前几天，一份缓存够用
+INDEX_FETCH = 320          # 上证日 K 多要些（一年多）：缺的上证点位事后补，看盘来源关了几个月再开也得够得着（见 index_fill）
 KLINE_USAGE = "用法：K线 代码 [根数]（最近几根日线，前复权，默认 %d 根、最多 %d 根）" % (KLINE_SHOW, KLINE_MAX)
 KLINE_INDEX = "%s 是指数，K线查不了。"
 MINUTE_TTL = 300
@@ -137,6 +139,16 @@ def cached(key, ttl_fn, fetch, files=(CACHE, LOCK)):
         raise Unavailable(type(e).__name__)
     _write(key, {"_ts": t, "ttl": ttl_fn(), "data": data}, files)
     return data, t
+
+
+def expire(key, files=(CACHE, LOCK)):
+    """让缓存里这条立刻过期（数据留着，下次照样出门去取）。用在：收盘后取到的日 K 还没更新到当天——
+    照 _kline_ttl 它会一直新鲜到下个交易日 9:30，当晚就再也不去取了。"""
+    cpath, _ = _paths(*files)
+    cache = store.load_json_at(cpath, {})
+    hit = cache.get(key) if isinstance(cache, dict) else None
+    if isinstance(hit, dict) and "data" in hit and hit.get("ttl"):
+        _write(key, dict(hit, ttl=0), files)
 
 
 WHAT_SECTOR, WHAT_CONCEPT, WHAT_KLINE = "板块行情", "概念行情", "K线"
@@ -484,7 +496,7 @@ def kline(args):
 
 def _fetch_bars(code):
     def fetch(src):
-        r = src.daily_bars(code, KLINE_FETCH)
+        r = src.index_bars(code, INDEX_FETCH) if code == INDEX_SH else src.daily_bars(code, KLINE_FETCH)
         if r is None:
             return {"none": True}
         bars = []

@@ -14,7 +14,6 @@ AI 在两次调用之间不会惦记盘面，每次醒来都要从零进入状�
 """
 from . import allowance, config, datebook, employer, engine, plans, points, profile, quotes, review, rules, store, tradecal, watch
 from .feeds.base import INDEX_SH, INDEX_NAMES
-from .rules import quote_date
 
 SEEN = "briefing_seen.json"
 WEEKDAY = "一二三四五六日"
@@ -28,35 +27,47 @@ def _money_word(pnl):
     return "没赚没亏"
 
 
+def _when(q, day):
+    """这份行情的涨跌是哪天的：平时就是 day；开盘前写明是几号的。已经清零等开盘的没有涨跌可说，返回 ''。"""
+    old = quotes.old_day(q)
+    return day if old is None else old[5:]
+
+
 def _holdings(acct):
     codes = [c for c, p in acct["positions"].items() if engine.pos_shares(p)]
     idx = quotes.indices()
     engine.ensure_index_base(acct, idx)
     sh = idx.get(INDEX_SH)
-    d = quote_date(sh) if sh else None
-    d = d or tradecal.last_session_date().isoformat()
     today = config.today_str()
+    trades = store.read_jsonl(engine.TRADES)
+    eyes = watch.watching(acct["player"], acct)           # 自选里没持仓的：「手上的票」后面一段「在看的」
+    want = set(codes) | set(eyes)
+    for x in {quotes.session_day(sh), quotes.prev_session()}:
+        want |= engine.traded_codes(acct["player"], x, trades)
+    qs = quotes.get(want)
     # 行情是哪一天的，就说哪一天：开盘前看到的还是上个交易日的涨跌
+    d = quotes.session_day(sh, [qs[c] for c in codes if c in qs])
     if d != today:
         day = d[5:]
     elif tradecal.session_state() == "closed":
         day = "今天"
     else:
         day = "今天到现在"
-    trades = store.read_jsonl(engine.TRADES)
-    eyes = watch.watching(acct["player"], acct)           # 自选里没持仓的：「手上的票」后面一段「在看的」
-    qs = quotes.get(set(codes) | set(eyes) | engine.traded_codes(acct["player"], d, trades))
     engine.heal_names(acct, qs)
     total, _ = engine.net_worth(acct, qs)
     lines = ["  总资产 %s 元，开户以来 %+.2f%%" % (engine._m(total), engine.total_return(acct, total))]
-    pnl = engine.day_pnl(acct, qs, d, trades)
-    if pnl is not None:
-        base = engine.day_base(acct, total, pnl, d)        # 那天存进来的本金不算进涨跌
-        lines.append("  %s%s（%+.2f%%）" % (day + " 那天" if d != today else day, _money_word(pnl),
+    # 开盘前一律说上一个交易日的，写明是哪天；凑不出那天的数就不出这一行
+    pre = tradecal.session_state() == "pre"
+    mine = d if not pre or d < today else quotes.prev_session()
+    got = review.day_change(acct, qs, total, mine, trades)
+    if got:
+        pnl, base = got                                    # 那天存进来的本金不算进涨跌
+        lines.append("  %s%s（%+.2f%%）" % (mine[5:] + " 那天" if mine != today else day, _money_word(pnl),
                                          pnl / base * 100 if base else 0))
     parts = ["%s %+.2f%%" % (INDEX_NAMES[k], idx[k]["change_pct"]) for k in INDEX_NAMES if k in idx]
-    if parts:
-        lines.append("  大盘（%s）：%s" % (day, "，".join(parts)))
+    when = _when(sh, day) if sh else day
+    if parts and when:
+        lines.append("  大盘（%s）：%s" % (when, "，".join(parts)))
     try:
         week = review.week_line(acct["player"], engine.deposits(acct))      # 日线不够两条时是 None
     except Exception:
@@ -75,8 +86,10 @@ def _holdings(acct):
             continue
         n = engine.pos_shares(p)
         vs_cost = (q["price"] / (engine.pos_cost(p) / n) - 1) * 100
-        lines.append("    %s %d 股，现价 %s（%s %+.2f%%），比买入成本%s %.1f%%%s"
-                     % (engine.pos_name(c, p, q), n, rules.px(c, q["price"]), day, q["change_pct"],
+        when = _when(q, day)
+        lines.append("    %s %d 股，现价 %s%s，比买入成本%s %.1f%%%s"
+                     % (engine.pos_name(c, p, q), n, rules.px(c, q["price"]),
+                        "（%s %+.2f%%）" % (when, q["change_pct"]) if when else "",
                         "高" if vs_cost >= 0 else "低", abs(vs_cost),
                         "（%s）" % quotes.PRE_CLOSE if q.get("pre_close") else ""))
     return lines + _watching(eyes, qs)

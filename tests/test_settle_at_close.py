@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""三点以后就结算（项目主人 12/15）：交易日 15:00 以后敲任何命令（包括只读的 积分 / position / 早报），当天收盘价到了就当场
-补记日线、结积分；收盘价还没到（行情时间还在 15:00 之前）的那一两分钟，积分那一行明说「还没到」，不让人以为今天没赢。"""
-from ashare_sim import briefing, commands, points, store, tday
+"""三点以后就记收盘：交易日 15:00 以后敲任何命令（包括只读的 积分 / position / 早报），当天收盘价到了就当场补记日线；
+积分到 20:00 以后才发。收盘价还没到（行情时间还在 15:00 之前）的那一两分钟，积分那一行明说「还没到」，不让人以为今天没赢。"""
+from ashare_sim import commands, store, tday
 from ashare_sim.feeds.base import INDEX_SH
 from .fakes import on_screen
 from .test_points import PointsCase, pts
 
 import board_server
 
-WAIT = "今天的收盘价还没到，一两分钟后再看"
+WAIT = "今天的收盘价还没到"
+SOON = "今天的分今晚 20:00 发"
 
 
 class TestSettleAtThree(PointsCase):
@@ -16,14 +17,22 @@ class TestSettleAtThree(PointsCase):
         self.open()                                    # 12-07 周一开户，买一手不动的票
         self.close("2026-12-07", 3000.0)               # 开户那天不算
 
-    def test_points_at_three_sharp_settles_when_close_arrived(self):
+    def closes(self, day="2026-12-08"):
+        return [r for r in store.read_jsonl("equity.jsonl") if r.get("kind") == "close" and r["date"] == day]
+
+    def test_three_sharp_records_the_close_and_eight_sharp_pays(self):
         self.setup_two_days()
         self.at("2026-12-08 15:00")
         self.feed.set_index(INDEX_SH, 2990.0, 3000.0, time="2026-12-08 15:00:02")
         out = self.run_cmd("积分")                     # 只读命令，15:00 整
+        self.assertEqual((pts(), len(self.closes())), (0, 1))
+        self.assertIn(SOON, out)
+        self.assertNotIn(WAIT, out)
+        self.at("2026-12-08 20:00")
+        out = self.run_cmd("积分")
         self.assertEqual(pts(), 1)
         self.assertIn("本周跑赢 1 天", out)
-        self.assertNotIn(WAIT, out)
+        self.assertNotIn(SOON, out)
 
     def test_waiting_line_until_close_price_arrives(self):
         self.setup_two_days()
@@ -33,13 +42,14 @@ class TestSettleAtThree(PointsCase):
         self.assertEqual(pts(), 0)
         self.assertIn(WAIT, out)
         page = on_screen(board_server.page("alpha", token="t", tab="points")[1])
-        self.assertIn(WAIT, page)
-        # 收盘价到了：结掉，那句话没了
+        self.assertIn(WAIT + "，" + SOON, page)
+        # 收盘价到了：日线记上，那句话没了，只剩今晚几点发
         self.at("2026-12-08 15:01")
         self.feed.set_index(INDEX_SH, 2990.0, 3000.0, time="2026-12-08 15:00:03")
         out = self.run_cmd("积分")
-        self.assertEqual(pts(), 1)
+        self.assertEqual(len(self.closes()), 1)
         self.assertNotIn(WAIT, out)
+        self.assertIn(SOON, out)
         self.assertNotIn(WAIT, on_screen(board_server.page("alpha", token="t", tab="points")[1]))
 
     def test_briefing_line_says_waiting(self):
@@ -63,7 +73,9 @@ class TestSettleAtThree(PointsCase):
 
     def test_rule_says_when(self):
         self.open()
-        self.assertIn("收盘价到了就结算，一般 15:01 以后", self.run_cmd("积分"))
+        self.assertIn("每晚 20:00 以后发，来了就领", self.run_cmd("积分"))
+        self.assertIn("每晚 20:00 以后发", self.run_cmd("shop"))
+        self.assertIn("每晚 20:00 以后发", board_server.page("alpha", token="t", tab="points")[1])
 
     def test_settled_only_once_at_three(self):
         self.setup_two_days()
@@ -71,11 +83,10 @@ class TestSettleAtThree(PointsCase):
         self.feed.set_index(INDEX_SH, 2990.0, 3000.0, time="2026-12-08 15:00:02")
         for _ in range(3):
             self.run_cmd("积分")
-        self.at("2026-12-08 15:30")
-        self.run_cmd("position")
-        self.assertEqual(pts(), 1)
-        closes = [r for r in store.read_jsonl("equity.jsonl") if r.get("kind") == "close" and r["date"] == "2026-12-08"]
-        self.assertEqual(len(closes), 1)
+        for t in ("15:30", "20:00", "20:01", "23:59"):
+            self.at("2026-12-08 " + t)
+            self.run_cmd("position")
+        self.assertEqual((pts(), len(self.closes())), (1, 1))
 
     def test_wallet_and_posters_count_three_sharp_as_closed(self):
         self.at("2026-12-08 15:00")
